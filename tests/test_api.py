@@ -1,0 +1,111 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import Services, app, get_services
+from app.rag.vector_store import DocumentIndex
+from tests.fakes import KeywordEmbeddings, RecordingChatModel
+
+
+@pytest.fixture
+def services(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        openai_api_key="test",
+        vector_store="qdrant",
+        storage_dir=tmp_path,
+        chunk_size=500,
+        chunk_overlap=50,
+        min_similarity=0.2,
+    )
+    index = DocumentIndex(KeywordEmbeddings(), "qdrant", tmp_path)
+    svc = Services(settings, index, RecordingChatModel([]))
+    app.dependency_overrides[get_services] = lambda: svc
+    yield svc
+    app.dependency_overrides.clear()
+    index.close()
+
+
+@pytest.fixture
+def client(services):
+    return TestClient(app)
+
+
+def upload(client, path):
+    with open(path, "rb") as f:
+        return client.post("/documents", files={"file": (path.name, f)})
+
+
+def test_health(client):
+    assert client.get("/health").json()["status"] == "ok"
+
+
+def test_upload_pdf_reports_pages_and_chunks(client, samples_dir):
+    r = upload(client, samples_dir / "remote_work_policy.pdf")
+    assert r.status_code == 201
+    body = r.json()
+    assert body["filename"] == "remote_work_policy.pdf"
+    assert body["pages_processed"] == 2
+    assert body["chunks_indexed"] >= 2
+    assert body["status"] == "indexed"
+
+    again = upload(client, samples_dir / "remote_work_policy.pdf").json()
+    assert again["status"] == "already indexed" and again["chunks_indexed"] == 0
+
+
+def test_unsupported_and_empty_files_are_rejected(client, tmp_path):
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG")
+    assert upload(client, png).status_code == 415
+    empty = tmp_path / "empty.txt"
+    empty.write_text("  ")
+    assert upload(client, empty).status_code == 422
+
+
+def test_query_returns_answer_with_cited_sources(client, services, samples_dir):
+    for f in samples_dir.iterdir():
+        upload(client, f)
+    services.llm.replies = ["Up to 20 working days per calendar year [1]."]
+    r = client.post("/query", json={"question": "Can I work from abroad in the EU?", "top_k": 3})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    first = body["sources"][0]
+    assert (first["filename"], first["page"], first["number"], first["cited"]) == (
+        "remote_work_policy.pdf",
+        2,
+        1,
+        True,
+    )
+    assert all(not s["cited"] for s in body["sources"][1:])
+
+
+def test_query_abstains_when_nothing_relevant(client, services, samples_dir):
+    upload(client, samples_dir / "remote_work_policy.pdf")
+    r = client.post("/query", json={"question": "Who won the football world cup?"})
+    body = r.json()
+    assert body["found"] is False
+    assert body["sources"] == []
+    assert services.llm.calls == []
+
+
+def test_list_and_delete_documents(client, samples_dir):
+    doc_id = upload(client, samples_dir / "it_security_guidelines.md").json()["document_id"]
+    assert [d["document_id"] for d in client.get("/documents").json()] == [doc_id]
+    assert client.delete(f"/documents/{doc_id}").status_code == 204
+    assert client.delete(f"/documents/{doc_id}").status_code == 404
+    assert client.get("/documents").json() == []
+
+
+def test_missing_api_key_returns_503(tmp_path, monkeypatch):
+    from app import main
+    from app.config import get_settings
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    get_settings.cache_clear()
+    main._build_services.cache_clear()
+    r = TestClient(app).get("/documents")
+    assert r.status_code == 503
+    assert "OPENAI_API_KEY" in r.json()["detail"]
+    get_settings.cache_clear()
