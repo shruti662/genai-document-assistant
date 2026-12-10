@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     # OpenAI
     openai_api_key: str | None = None
     embedding_model: str = "text-embedding-3-small"
-    chat_model: str | None = None  # used from week 2 (answer generation)
+    chat_model: str = "gpt-6-luna"  # any OpenAI chat model id; cheap and fast is enough for RAG
+    chat_temperature: float | None = None  # None = model default (some models only allow default)
 
     # Chunking
     chunk_size: int = Field(default=1000, gt=0)
@@ -27,6 +28,10 @@ class Settings(BaseSettings):
 
     # Retrieval
     top_k: int = Field(default=4, gt=0)
+    # Chunks below this cosine similarity are ignored. If nothing passes, the API answers
+    # "not found" without calling the LLM. Tune with the evaluation script.
+    min_similarity: float = Field(default=0.2, ge=-1, le=1)
+    use_mmr: bool = False  # diversify the top-k with maximal marginal relevance
 
     # Vector store
     vector_store: Literal["faiss", "chroma", "qdrant"] = "faiss"
