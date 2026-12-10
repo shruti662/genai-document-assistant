@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+data/
+vectorstore/
+chroma_db/
+*.faiss
+*.pkl
+.pytest_cache/
+.DS_Store
+.idea/
+.vscode/
