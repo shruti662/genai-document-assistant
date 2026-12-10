@@ -1,12 +1,15 @@
-"""Vector store wrapper: one interface over FAISS and ChromaDB.
+"""Vector store wrapper: one interface over FAISS, ChromaDB and Qdrant.
 
 The rest of the application only talks to `DocumentIndex`, so switching
-between FAISS and ChromaDB is a single setting (`VECTOR_STORE`).
+between backends is a single setting (`VECTOR_STORE`).
 
 - FAISS keeps the vectors in memory and is saved to disk explicitly.
   Very fast, ideal for prototypes and benchmarks.
 - ChromaDB is an embedded database that persists vectors, text and metadata
   automatically and supports metadata filters natively.
+- Qdrant is a vector database built for production: payload (metadata)
+  filtering, horizontal scaling and a server mode. Here it runs embedded
+  (local files) by default, or against a server when QDRANT_URL is set.
 
 Next to the vectors we keep a small JSON manifest (one entry per document:
 name, type, pages, chunk ids). It lets us list and delete documents the same
@@ -16,6 +19,7 @@ way for both backends and skip files that are already indexed.
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Literal
 
@@ -23,14 +27,28 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.vectorstores import VectorStore
 
-Backend = Literal["faiss", "chroma"]
+Backend = Literal["faiss", "chroma", "qdrant"]
 COLLECTION_NAME = "documents"
+_QDRANT_NAMESPACE = uuid.UUID("6f1c2b0e-8f1d-4f7a-9d55-0c3c2d7f9a10")
+
+
+def _qdrant_id(chunk_id: str) -> str:
+    # Qdrant point ids must be UUIDs or integers, so derive a stable UUID.
+    return str(uuid.uuid5(_QDRANT_NAMESPACE, chunk_id))
 
 
 class DocumentIndex:
-    def __init__(self, embeddings: Embeddings, backend: Backend, storage_dir: str | Path):
+    def __init__(
+        self,
+        embeddings: Embeddings,
+        backend: Backend,
+        storage_dir: str | Path,
+        qdrant_url: str | None = None,
+    ):
         self.embeddings = embeddings
         self.backend = backend
+        self.qdrant_url = qdrant_url
+        self._qdrant_client = None
         self.path = Path(storage_dir) / backend
         self.path.mkdir(parents=True, exist_ok=True)
         self._manifest_path = self.path / "manifest.json"
@@ -63,7 +81,44 @@ class DocumentIndex:
                     normalize_L2=True,
                 )
             return None  # FAISS needs at least one vector to create an index
+        if self.backend == "qdrant":
+            from qdrant_client import QdrantClient
+
+            self._qdrant_client = (
+                QdrantClient(url=self.qdrant_url)
+                if self.qdrant_url
+                else QdrantClient(path=str(self.path / "qdrant"))
+            )
+            if self._qdrant_client.collection_exists(COLLECTION_NAME):
+                return self._qdrant_store()
+            return None  # the collection is created on first insert (needs vector size)
         raise ValueError(f"Unknown vector store backend: {self.backend}")
+
+    def _qdrant_store(self) -> VectorStore:
+        from langchain_qdrant import QdrantVectorStore
+
+        return QdrantVectorStore(
+            client=self._qdrant_client, collection_name=COLLECTION_NAME, embedding=self.embeddings
+        )
+
+    def _create_qdrant_collection(self) -> None:
+        from qdrant_client import models
+
+        size = len(self.embeddings.embed_query("dimension probe"))
+        self._qdrant_client.create_collection(
+            COLLECTION_NAME,
+            vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
+        )
+        self._store = self._qdrant_store()
+
+    def _store_ids(self, chunk_ids: list[str]) -> list[str]:
+        return [_qdrant_id(c) for c in chunk_ids] if self.backend == "qdrant" else chunk_ids
+
+    def close(self) -> None:
+        """Release file locks (Qdrant embedded mode allows one open client per folder)."""
+        if self._qdrant_client is not None:
+            self._qdrant_client.close()
+            self._qdrant_client = None
 
     def _save(self) -> None:
         if self.backend == "faiss" and self._store is not None:
@@ -80,9 +135,11 @@ class DocumentIndex:
         if not new_chunks:
             return {}
 
-        ids = [c.metadata["chunk_id"] for c in new_chunks]
+        ids = self._store_ids([c.metadata["chunk_id"] for c in new_chunks])
         to_store = [_drop_none_metadata(c) for c in new_chunks]
 
+        if self._store is None and self.backend == "qdrant":
+            self._create_qdrant_collection()
         if self._store is None:  # first FAISS insert creates the index
             from langchain_community.vectorstores import FAISS
 
@@ -116,7 +173,7 @@ class DocumentIndex:
         if entry is None:
             return False
         if self._store is not None:
-            self._store.delete(ids=entry["chunk_ids"])
+            self._store.delete(ids=self._store_ids(entry["chunk_ids"]))
         del self.manifest[doc_id]
         self._save()
         return True
@@ -149,6 +206,16 @@ class DocumentIndex:
             allowed = set(doc_ids)
             if self.backend == "chroma":
                 kwargs["filter"] = {"doc_id": {"$in": list(allowed)}}
+            elif self.backend == "qdrant":
+                from qdrant_client import models
+
+                kwargs["filter"] = models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="metadata.doc_id", match=models.MatchAny(any=list(allowed))
+                        )
+                    ]
+                )
             else:
                 kwargs["filter"] = lambda md: md.get("doc_id") in allowed
                 kwargs["fetch_k"] = max(50, k * 10)  # FAISS filters after fetching
@@ -161,10 +228,13 @@ class DocumentIndex:
     def _to_cosine(self, distance: float) -> float:
         """Convert each backend's raw distance into cosine similarity (1 = same direction).
 
+        - Qdrant (cosine distance configured) already returns cosine similarity
         - ChromaDB (cosine space) returns cosine distance d  ->  similarity = 1 - d
         - FAISS on L2-normalised vectors returns squared L2 distance d^2, and for
           unit vectors d^2 = 2 - 2*cos  ->  similarity = 1 - d^2 / 2
         """
+        if self.backend == "qdrant":
+            return distance
         if self.backend == "chroma":
             return 1.0 - distance
         return 1.0 - distance / 2.0

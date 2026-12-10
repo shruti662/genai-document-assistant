@@ -29,8 +29,9 @@ class Settings(BaseSettings):
     top_k: int = Field(default=4, gt=0)
 
     # Vector store
-    vector_store: Literal["faiss", "chroma"] = "faiss"
+    vector_store: Literal["faiss", "chroma", "qdrant"] = "faiss"
     storage_dir: Path = Path("storage")
+    qdrant_url: str | None = None  # e.g. http://localhost:6333; empty = embedded local mode
 
     @field_validator("chunk_overlap")
     @classmethod

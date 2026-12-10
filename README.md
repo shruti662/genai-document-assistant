@@ -6,6 +6,7 @@ Ask questions in natural language about your own documents and get answers that 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
+![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
 ![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
 
 > **Status:** This repository is in active development. The sections below describe the design and the planned scope; the [roadmap](#roadmap) shows what is done and what is next.
@@ -62,7 +63,7 @@ flowchart LR
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
 - Grounded prompting: the model is instructed to answer only from retrieved context
-- Switchable vector store (FAISS or ChromaDB) through configuration
+- Switchable vector store (FAISS, ChromaDB or Qdrant) through configuration
 - REST API with automatic OpenAPI / Swagger documentation
 - Configuration through environment variables (`.env`)
 
@@ -73,9 +74,9 @@ flowchart LR
 | Language | Python 3.11 |
 | LLM and embeddings | OpenAI API |
 | LLM orchestration | LangChain |
-| Vector search | FAISS, ChromaDB |
+| Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
-| Tooling | Git, pytest, Docker (planned) |
+| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
 
 ## Project structure
 
@@ -130,7 +131,7 @@ python -m app.cli list                               # indexed documents and chu
 python -m app.cli search "Can I work from abroad?"   # top-k chunks with file, page and similarity
 ```
 
-Set `VECTOR_STORE=chroma` in `.env` to use ChromaDB instead of FAISS; nothing else changes.
+Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends; nothing else changes. Qdrant runs embedded by default, or against a server via `QDRANT_URL`.
 
 ### Run the tests
 

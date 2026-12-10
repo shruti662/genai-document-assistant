@@ -35,9 +35,14 @@ def chunks(samples_dir):
     return split_documents(load_directory(samples_dir), chunk_size=500, chunk_overlap=50)
 
 
-@pytest.fixture(params=["faiss", "chroma"])
+BACKENDS = ["faiss", "chroma", "qdrant"]
+
+
+@pytest.fixture(params=BACKENDS)
 def index(request, tmp_path):
-    return DocumentIndex(KeywordEmbeddings(), request.param, tmp_path)
+    idx = DocumentIndex(KeywordEmbeddings(), request.param, tmp_path)
+    yield idx
+    idx.close()
 
 
 def test_add_and_list_documents(index, chunks):
@@ -84,11 +89,14 @@ def test_delete_document_removes_its_chunks(index, chunks):
 
 
 def test_index_persists_between_instances(tmp_path, chunks):
-    for backend in ["faiss", "chroma"]:
-        DocumentIndex(KeywordEmbeddings(), backend, tmp_path).add_chunks(chunks)
+    for backend in BACKENDS:
+        first = DocumentIndex(KeywordEmbeddings(), backend, tmp_path)
+        first.add_chunks(chunks)
+        first.close()
         reopened = DocumentIndex(KeywordEmbeddings(), backend, tmp_path)
         assert len(reopened.list_documents()) == 3
         assert reopened.search("FAISS ChromaDB metadata", k=1)
+        reopened.close()
 
 
 def test_empty_index_returns_no_results(index):
@@ -98,11 +106,12 @@ def test_empty_index_returns_no_results(index):
 def test_both_backends_return_the_same_cosine_scores(tmp_path, chunks):
     query = "remote work core hours and equipment allowance"
     scores = {}
-    for backend in ["faiss", "chroma"]:
+    for backend in BACKENDS:
         index = DocumentIndex(KeywordEmbeddings(), backend, tmp_path)
         index.add_chunks(chunks)
         doc, score = index.search(query, k=1)[0]
+        index.close()
         scores[backend] = (doc.metadata["chunk_id"], round(score, 3))
     # Only the top hit is compared: ChromaDB uses approximate (HNSW) search,
     # so lower-ranked results may legitimately differ from exact FAISS search.
-    assert scores["faiss"] == scores["chroma"]
+    assert scores["faiss"] == scores["chroma"] == scores["qdrant"]

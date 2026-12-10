@@ -15,7 +15,10 @@ from app.rag.vector_store import DocumentIndex
 
 def open_index(settings: Settings, embeddings: Embeddings | None = None) -> DocumentIndex:
     return DocumentIndex(
-        embeddings or get_embeddings(settings), settings.vector_store, settings.storage_dir
+        embeddings or get_embeddings(settings),
+        settings.vector_store,
+        settings.storage_dir,
+        qdrant_url=settings.qdrant_url,
     )
 
 
