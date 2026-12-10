@@ -3,7 +3,9 @@ __pycache__/
 .venv/
 venv/
 .env
-data/
+data/*
+!data/samples/
+storage/
 vectorstore/
 chroma_db/
 *.faiss

@@ -9,7 +9,9 @@ langchain-text-splitters
 openai
 faiss-cpu
 chromadb
+langchain-chroma
 pypdf
 docx2txt
 python-dotenv
 pytest
+ruff
