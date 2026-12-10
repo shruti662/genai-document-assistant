@@ -79,13 +79,15 @@ flowchart LR
 
 ## Project structure
 
-Planned layout of the repository:
+Layout of the repository (files for answer generation and the API are added next):
 
 ```
 genai-document-assistant/
 ├── app/
 │   ├── main.py              # FastAPI application and routes
 │   ├── config.py            # Settings loaded from environment variables
+│   ├── cli.py               # ingest / list / search / delete from the terminal
+│   ├── indexing.py          # load -> chunk -> embed -> store for one file
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   └── chunking.py      # Text splitting
@@ -95,7 +97,7 @@ genai-document-assistant/
 │   │   ├── retriever.py     # Top-k semantic retrieval
 │   │   └── chain.py         # Prompt template + LLM answer chain
 │   └── schemas.py           # Pydantic request / response models
-├── data/                    # Sample documents (not committed)
+├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
 ├── tests/                   # Unit and API tests
 ├── .env.example
 ├── requirements.txt
@@ -120,7 +122,24 @@ pip install -r requirements.txt
 cp .env.example .env             # then add your OPENAI_API_KEY
 ```
 
-### Run the API
+### Index and search documents (current milestone)
+
+```bash
+python -m app.cli ingest data/samples                # load, chunk, embed and store
+python -m app.cli list                               # indexed documents and chunk counts
+python -m app.cli search "Can I work from abroad?"   # top-k chunks with file, page and similarity
+```
+
+Set `VECTOR_STORE=chroma` in `.env` to use ChromaDB instead of FAISS; nothing else changes.
+
+### Run the tests
+
+```bash
+pytest          # runs offline: no API key needed, embeddings are faked in tests
+ruff check .
+```
+
+### Run the API (in progress)
 
 ```bash
 uvicorn app.main:app --reload
@@ -141,11 +160,11 @@ Interactive API docs are then available at `http://localhost:8000/docs`.
 ## Roadmap
 
 - [x] Project scope, architecture and RAG pipeline design
-- [ ] Document ingestion and chunking
-- [ ] Embeddings and FAISS / ChromaDB indexing
+- [x] Document ingestion and chunking (PDF, DOCX, TXT, Markdown with file and page metadata)
+- [x] Embeddings and FAISS / ChromaDB indexing behind one interface, with a command-line interface
 - [ ] Retrieval and grounded answer generation with source references
 - [ ] FastAPI endpoints with request validation
-- [ ] Tests (pytest) for ingestion, retrieval and API
+- [ ] Tests (pytest) for ingestion, retrieval and API (ingestion, chunking and vector store done)
 - [ ] Simple web chat interface
 - [ ] Conversation memory for follow-up questions
 - [ ] Retrieval and answer quality evaluation
