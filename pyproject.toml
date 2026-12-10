@@ -7,3 +7,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # langchain-community is being sunset; we still use its FAISS wrapper and loaders
+    "ignore:`langchain-community` is being sunset:DeprecationWarning",
+]
