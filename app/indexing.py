@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
@@ -13,11 +14,17 @@ from app.rag.embeddings import get_embeddings
 from app.rag.vector_store import DocumentIndex
 
 
+def index_dir(settings: Settings) -> Path:
+    """One index folder per embedding model: vectors from different models can't be mixed."""
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", settings.embedding_model_name).strip("-").lower()
+    return Path(settings.storage_dir) / f"{settings.embedding_provider}-{slug}"
+
+
 def open_index(settings: Settings, embeddings: Embeddings | None = None) -> DocumentIndex:
     return DocumentIndex(
         embeddings or get_embeddings(settings),
         settings.vector_store,
-        settings.storage_dir,
+        index_dir(settings),
         qdrant_url=settings.qdrant_url,
     )
 

@@ -2,6 +2,7 @@
 
     python -m evaluation.run_eval                          # sample docs + golden questions
     python -m evaluation.run_eval --judge                  # also score grounding with an LLM judge
+    python -m evaluation.run_eval --judge --sleep 7        # slower, stays within free-tier limits
     python -m evaluation.run_eval --retrieval-only         # no answer generation (cheapest)
     python -m evaluation.run_eval --docs my_paper.pdf --questions my_questions.jsonl
 
@@ -73,6 +74,7 @@ def run(
     judge: bool = False,
     embeddings=None,
     llm=None,
+    sleep: float = 0.0,
 ) -> dict:
     index = open_index(settings, embeddings)
     ingestion = [ingest_file(index, f, settings) for f in collect_files(docs)]
@@ -81,7 +83,9 @@ def run(
         llm = get_chat_model(settings)
 
     rows = []
-    for q in questions:
+    for n, q in enumerate(questions):
+        if sleep and n:
+            time.sleep(sleep)  # stay under free-tier requests-per-minute limits
         labelled = "expected" in q
         expected = q.get("expected", [])
         started = time.perf_counter()
@@ -139,8 +143,10 @@ def run(
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "config": {
             "vector_store": settings.vector_store,
-            "embedding_model": settings.embedding_model,
-            "chat_model": settings.chat_model if generate else None,
+            "embedding_model": settings.embedding_model_name,
+            "llm_provider": settings.llm_provider if generate else None,
+            "chat_model": settings.chat_model_name if generate else None,
+            "embedding_provider": settings.embedding_provider,
             "chunk_size": settings.chunk_size,
             "chunk_overlap": settings.chunk_overlap,
             "top_k": top_k,
@@ -290,6 +296,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--retrieval-only", action="store_true", help="skip answer generation")
     parser.add_argument("--judge", action="store_true", help="score grounding with the LLM")
+    parser.add_argument(
+        "--sleep",
+        type=float,
+        default=0.0,
+        help="seconds to wait between questions (e.g. 7 for the Gemini free tier)",
+    )
     parser.add_argument("--out", default=str(ROOT / "evaluation" / "results"))
     args = parser.parse_args(argv)
 
@@ -304,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
             top_k=args.top_k,
             generate=not args.retrieval_only,
             judge=args.judge,
+            sleep=args.sleep,
         )
 
     out = Path(args.out)

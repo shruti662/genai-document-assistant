@@ -4,6 +4,9 @@ pydantic-settings
 python-multipart
 langchain
 langchain-openai
+langchain-google-genai
+langchain-huggingface
+sentence-transformers
 langchain-community
 langchain-text-splitters
 openai
