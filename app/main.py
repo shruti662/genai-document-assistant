@@ -69,8 +69,10 @@ def health(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     return {
         "status": "ok",
         "vector_store": settings.vector_store,
-        "embedding_model": settings.embedding_model,
-        "chat_model": settings.chat_model,
+        "embedding_model": settings.embedding_model_name,
+        "llm_provider": settings.llm_provider,
+        "chat_model": settings.chat_model_name,
+        "embedding_provider": settings.embedding_provider,
     }
 
 
@@ -165,5 +167,5 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
         answer=result.answer,
         found=result.found,
         sources=sources,
-        model=s.chat_model,
+        model=s.chat_model_name,
     )

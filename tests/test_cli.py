@@ -39,7 +39,9 @@ def test_ingest_list_search_delete(samples_dir, capsys):
     assert code == 0 and "Deleted" in out
 
 
-def test_missing_api_key_gives_clear_error(capsys):
+def test_missing_api_key_gives_clear_error(capsys, monkeypatch):
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    get_settings.cache_clear()
     code = cli.main(["list"])
     assert code == 2
     assert "OPENAI_API_KEY" in capsys.readouterr().err

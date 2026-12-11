@@ -14,7 +14,10 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          # CPU-only PyTorch keeps the CI install small (the default Linux wheel bundles CUDA)
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
       - name: Lint
         run: ruff check . && ruff format --check .
       - name: Test (offline, no API key needed)

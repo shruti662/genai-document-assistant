@@ -7,7 +7,7 @@ code changes. See `.env.example` for the full list.
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,11 +16,28 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # OpenAI
+    # Providers. The free setup is the default: Gemini free tier for answers and a local
+    # open-source embedding model (no API calls, no cost, works offline).
+    llm_provider: Literal["gemini", "openai"] = "gemini"
+    embedding_provider: Literal["local", "openai"] = "local"
+
+    # API keys (only the ones for the chosen providers are needed)
+    google_api_key: str | None = None
     openai_api_key: str | None = None
-    embedding_model: str = "text-embedding-3-small"
-    chat_model: str = "gpt-6-luna"  # any OpenAI chat model id; cheap and fast is enough for RAG
+
+    # Models. Empty = the provider's default below.
+    chat_model: str | None = None
+    embedding_model: str | None = None
     chat_temperature: float | None = None  # None = model default (some models only allow default)
+
+    DEFAULT_CHAT_MODELS: ClassVar[dict[str, str]] = {
+        "gemini": "gemini-2.5-flash",
+        "openai": "gpt-6-luna",
+    }
+    DEFAULT_EMBEDDING_MODELS: ClassVar[dict[str, str]] = {
+        "local": "BAAI/bge-small-en-v1.5",
+        "openai": "text-embedding-3-small",
+    }
 
     # Chunking
     chunk_size: int = Field(default=1000, gt=0)
@@ -45,6 +62,14 @@ class Settings(BaseSettings):
         if v >= size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
         return v
+
+    @property
+    def chat_model_name(self) -> str:
+        return self.chat_model or self.DEFAULT_CHAT_MODELS[self.llm_provider]
+
+    @property
+    def embedding_model_name(self) -> str:
+        return self.embedding_model or self.DEFAULT_EMBEDDING_MODELS[self.embedding_provider]
 
 
 @lru_cache

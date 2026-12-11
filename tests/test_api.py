@@ -102,10 +102,14 @@ def test_missing_api_key_returns_503(tmp_path, monkeypatch):
     from app.config import get_settings
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")  # avoids loading a local model in tests
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     get_settings.cache_clear()
     main._build_services.cache_clear()
     r = TestClient(app).get("/documents")
     assert r.status_code == 503
-    assert "OPENAI_API_KEY" in r.json()["detail"]
+    assert "GOOGLE_API_KEY" in r.json()["detail"]
     get_settings.cache_clear()
+    main._build_services.cache_clear()
