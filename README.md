@@ -6,6 +6,7 @@ Ask questions in natural language about your own documents and get answers that 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
+![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
 ![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
 
@@ -30,7 +31,7 @@ flowchart LR
     subgraph Ingestion
         A[Upload PDF / TXT / DOCX] --> B[Text extraction]
         B --> C[Chunking<br/>RecursiveCharacterTextSplitter]
-        C --> D[Embeddings<br/>OpenAI Embeddings]
+        C --> D[Embeddings<br/>local sentence-transformers or OpenAI]
         D --> E[(Vector store<br/>FAISS / ChromaDB)]
     end
 
@@ -38,7 +39,7 @@ flowchart LR
         Q[User question] --> R[Retriever<br/>top-k semantic search]
         E --> R
         R --> P[Prompt template<br/>context + question]
-        P --> L[LLM<br/>OpenAI API]
+        P --> L[LLM<br/>Gemini or OpenAI API]
         L --> O[Answer + source references]
     end
 
@@ -52,10 +53,10 @@ flowchart LR
 |---|---|---|
 | Ingestion | Load documents and extract plain text | LangChain document loaders |
 | Chunking | Split text into overlapping chunks so context is not cut mid-thought | `RecursiveCharacterTextSplitter` |
-| Embedding | Convert each chunk into a dense vector | OpenAI embeddings |
+| Embedding | Convert each chunk into a dense vector | Local `BAAI/bge-small-en-v1.5` (sentence-transformers) or OpenAI embeddings |
 | Indexing | Store vectors with metadata (file name, page) | FAISS (local) or ChromaDB (persistent) |
 | Retrieval | Find the top-k chunks most similar to the question | LangChain retriever |
-| Generation | Answer from the retrieved context only, citing sources; say "not found" when the context does not contain the answer | OpenAI API, prompt templates |
+| Generation | Answer from the retrieved context only, citing sources; say "not found" when the context does not contain the answer | Google Gemini or OpenAI API, prompt templates |
 
 ## Features
 
@@ -74,7 +75,8 @@ flowchart LR
 | Area | Technologies |
 |---|---|
 | Language | Python 3.11 |
-| LLM and embeddings | OpenAI API |
+| LLMs | Google Gemini, OpenAI API (switchable with `LLM_PROVIDER`) |
+| Embeddings | sentence-transformers (local, free), OpenAI embeddings (switchable with `EMBEDDING_PROVIDER`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
@@ -118,18 +120,35 @@ genai-document-assistant/
 
 ### Prerequisites
 
-- Python 3.11+
-- An OpenAI API key
+- Python 3.11 or newer (tested with 3.13)
+- A free Google AI Studio API key for Gemini (no credit card needed). OpenAI is supported too, but it is paid.
+
+### Run it for free
+
+By default the project costs nothing to run:
+
+| Part | Default | Cost |
+|---|---|---|
+| Embeddings | `BAAI/bge-small-en-v1.5`, runs locally via sentence-transformers | Free, no limits, works offline after a ~130 MB download on first use |
+| Answers | Google Gemini `gemini-2.5-flash` via the free tier | Free within Google's daily and per-minute limits |
+| Vector store | Qdrant in embedded mode (local files) | Free |
+
+Get the Gemini key: open [Google AI Studio](https://aistudio.google.com/apikey), sign in with a Google account, click **Create API key**, and paste it into `.env` as `GOOGLE_API_KEY`.
+
+> **Privacy note:** on the Gemini free tier, Google may use prompts and responses to improve its products. Use only public or sample documents, never confidential files. Embeddings run locally, so document text is only sent to Google for the passages used to answer a question.
+
+To switch to OpenAI, set `LLM_PROVIDER=openai` and/or `EMBEDDING_PROVIDER=openai` and add `OPENAI_API_KEY`. Each embedding model keeps its own index folder, so re-ingest your documents after switching embeddings.
 
 ### Installation
 
 ```bash
 git clone https://github.com/shruti662/genai-document-assistant.git
 cd genai-document-assistant
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env             # then add your OPENAI_API_KEY
+pip install --upgrade pip
+pip install -r requirements.txt  # first install takes a few minutes (PyTorch)
+cp .env.example .env             # then paste your GOOGLE_API_KEY into .env
 ```
 
 ### Index and search from the command line
@@ -175,7 +194,7 @@ Open the Swagger UI at `http://localhost:8000/docs`, then:
 ### Evaluate retrieval and answers
 
 ```bash
-python -m evaluation.run_eval --judge
+python -m evaluation.run_eval --judge --sleep 7   # --sleep keeps within Gemini free-tier limits
 ```
 
 Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, grounding and abstention for a labelled question set. See [evaluation/README.md](evaluation/README.md) for evaluating your own PDFs.
@@ -193,6 +212,7 @@ Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, groundi
 - [ ] Evaluation results on the sample set and a real PDF in this README
 - [ ] Multi-document comparison mode (per-document retrieval)
 - [ ] Simple web chat interface (React + TypeScript)
+- [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
 - [ ] Docker setup and deployment
 
 ## Author

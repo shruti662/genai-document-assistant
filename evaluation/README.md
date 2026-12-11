@@ -15,7 +15,7 @@ The goal is to understand **why** the system retrieves a passage, not only wheth
 ```bash
 python -m evaluation.run_eval --retrieval-only   # retrieval metrics only, cheapest
 python -m evaluation.run_eval                    # + answers, citations, abstention
-python -m evaluation.run_eval --judge            # + grounding scored by an LLM judge
+python -m evaluation.run_eval --judge --sleep 7  # + grounding scored by an LLM judge
 ```
 
 The golden set is `golden_samples.jsonl`: 10 single-document questions, 2 multi-document questions and 3 questions whose answer is not in the documents. Reports are written to `evaluation/results/` (ignored by git; copy a final one into the main README).
@@ -43,3 +43,7 @@ Change one setting in `.env`, re-run, and compare the summary tables:
 - `MIN_SIMILARITY` 0.1 vs 0.2 vs 0.3 (watch abstention vs answered questions)
 - `EMBEDDING_MODEL=text-embedding-3-large`
 - `VECTOR_STORE` faiss vs chroma vs qdrant (retrieval quality should be nearly identical; the embedding model decides it)
+
+## Free-tier note
+
+With the default free setup (Gemini + local embeddings), a full run with `--judge` makes about 30 Gemini requests for the 15 sample questions. Add `--sleep 7` to stay under the free tier's requests-per-minute limit; the client also retries automatically when it is rate-limited.
