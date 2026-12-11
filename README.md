@@ -6,6 +6,7 @@ Ask questions in natural language about your own documents and get answers that 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
+![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
 ![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
 
 > **Status:** This repository is in active development. The sections below describe the design and the planned scope; the [roadmap](#roadmap) shows what is done and what is next.
@@ -62,7 +63,7 @@ flowchart LR
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
 - Grounded prompting: the model is instructed to answer only from retrieved context
-- Switchable vector store (FAISS or ChromaDB) through configuration
+- Switchable vector store (FAISS, ChromaDB or Qdrant) through configuration
 - REST API with automatic OpenAPI / Swagger documentation
 - Configuration through environment variables (`.env`)
 
@@ -73,19 +74,21 @@ flowchart LR
 | Language | Python 3.11 |
 | LLM and embeddings | OpenAI API |
 | LLM orchestration | LangChain |
-| Vector search | FAISS, ChromaDB |
+| Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
-| Tooling | Git, pytest, Docker (planned) |
+| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
 
 ## Project structure
 
-Planned layout of the repository:
+Layout of the repository (files for answer generation and the API are added next):
 
 ```
 genai-document-assistant/
 ├── app/
 │   ├── main.py              # FastAPI application and routes
 │   ├── config.py            # Settings loaded from environment variables
+│   ├── cli.py               # ingest / list / search / delete from the terminal
+│   ├── indexing.py          # load -> chunk -> embed -> store for one file
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   └── chunking.py      # Text splitting
@@ -95,7 +98,7 @@ genai-document-assistant/
 │   │   ├── retriever.py     # Top-k semantic retrieval
 │   │   └── chain.py         # Prompt template + LLM answer chain
 │   └── schemas.py           # Pydantic request / response models
-├── data/                    # Sample documents (not committed)
+├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
 ├── tests/                   # Unit and API tests
 ├── .env.example
 ├── requirements.txt
@@ -120,7 +123,24 @@ pip install -r requirements.txt
 cp .env.example .env             # then add your OPENAI_API_KEY
 ```
 
-### Run the API
+### Index and search documents (current milestone)
+
+```bash
+python -m app.cli ingest data/samples                # load, chunk, embed and store
+python -m app.cli list                               # indexed documents and chunk counts
+python -m app.cli search "Can I work from abroad?"   # top-k chunks with file, page and similarity
+```
+
+Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends; nothing else changes. Qdrant runs embedded by default, or against a server via `QDRANT_URL`.
+
+### Run the tests
+
+```bash
+pytest          # runs offline: no API key needed, embeddings are faked in tests
+ruff check .
+```
+
+### Run the API (in progress)
 
 ```bash
 uvicorn app.main:app --reload
@@ -141,11 +161,11 @@ Interactive API docs are then available at `http://localhost:8000/docs`.
 ## Roadmap
 
 - [x] Project scope, architecture and RAG pipeline design
-- [ ] Document ingestion and chunking
-- [ ] Embeddings and FAISS / ChromaDB indexing
+- [x] Document ingestion and chunking (PDF, DOCX, TXT, Markdown with file and page metadata)
+- [x] Embeddings and FAISS / ChromaDB indexing behind one interface, with a command-line interface
 - [ ] Retrieval and grounded answer generation with source references
 - [ ] FastAPI endpoints with request validation
-- [ ] Tests (pytest) for ingestion, retrieval and API
+- [ ] Tests (pytest) for ingestion, retrieval and API (ingestion, chunking and vector store done)
 - [ ] Simple web chat interface
 - [ ] Conversation memory for follow-up questions
 - [ ] Retrieval and answer quality evaluation

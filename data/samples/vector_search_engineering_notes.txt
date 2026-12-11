@@ -1,0 +1,20 @@
+Engineering Notes: Choosing a Vector Search Backend
+Northwind Analytics Platform Team (fictional sample document)
+
+Summary
+The platform team evaluated two open-source options for semantic search over internal documents: FAISS and ChromaDB. Both store dense embeddings and return the nearest neighbours of a query vector. The team recommends FAISS for read-heavy batch workloads and ChromaDB for applications where users add and delete documents frequently.
+
+FAISS
+FAISS is a library developed by Meta AI for efficient similarity search over dense vectors. It runs in process, keeps the index in memory and can be saved to and loaded from disk. It offers exact search (flat indexes) and approximate search (for example IVF and HNSW indexes) that trade a small loss of recall for much faster queries on millions of vectors. FAISS stores only vectors and ids, so document text and metadata must be kept in a separate store; LangChain's FAISS wrapper handles this with an in-memory docstore. Deleting vectors is possible but less convenient than in a database.
+
+ChromaDB
+ChromaDB is an embedded vector database. It stores vectors together with the original text and metadata, persists them to disk automatically and supports metadata filters such as "only search documents from the finance team". It is simple to run locally and can also run as a client-server deployment. In our tests ChromaDB queries were slightly slower than a flat FAISS index on 100,000 chunks, but the difference was not noticeable for an interactive assistant.
+
+Evaluation method
+Both backends were tested with the same 200 question-passage pairs. For each question we checked whether the correct passage appeared in the top 4 results (hit rate at k = 4). Both reached the same hit rate with exact search, because retrieval quality is decided by the embedding model, not by the database. Approximate indexes lowered hit rate by less than one percentage point.
+
+Limitations
+The evaluation used English documents only. Very large collections (more than 10 million chunks) and multi-tenant access control were out of scope and would need a dedicated vector database service.
+
+Recommendation
+Keep both backends behind one interface so the application can switch with a configuration value. Start with FAISS for prototypes and benchmarks, and use ChromaDB when documents change often or metadata filtering is needed.
