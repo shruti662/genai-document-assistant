@@ -1,33 +1,9 @@
 import pytest
-from langchain_core.embeddings import Embeddings
 
 from app.ingestion.chunking import split_documents
 from app.ingestion.loaders import load_directory
 from app.rag.vector_store import DocumentIndex
-
-
-class KeywordEmbeddings(Embeddings):
-    """Offline stand-in for OpenAI embeddings: a bag-of-words vector over a
-    fixed vocabulary. Similar wording -> similar vectors, so retrieval can be
-    tested deterministically without an API key or network access."""
-
-    VOCAB = [
-        "remote", "abroad", "eu", "core", "hours", "allowance", "equipment",
-        "password", "mfa", "phishing", "incident", "data", "ai",
-        "faiss", "chromadb", "metadata", "hit", "rate", "index",
-    ]  # fmt: skip
-
-    def _embed(self, text: str) -> list[float]:
-        words = text.lower().replace(".", " ").replace(",", " ").split()
-        vec = [float(sum(w.startswith(v) for w in words)) for v in self.VOCAB]
-        norm = sum(x * x for x in vec) ** 0.5 or 1.0
-        return [x / norm for x in vec]
-
-    def embed_documents(self, texts):
-        return [self._embed(t) for t in texts]
-
-    def embed_query(self, text):
-        return self._embed(text)
+from tests.fakes import KeywordEmbeddings
 
 
 @pytest.fixture

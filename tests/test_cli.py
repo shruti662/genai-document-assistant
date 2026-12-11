@@ -2,7 +2,7 @@ import pytest
 
 from app import cli
 from app.config import get_settings
-from tests.test_vector_store import KeywordEmbeddings
+from tests.fakes import KeywordEmbeddings
 
 
 @pytest.fixture(autouse=True)

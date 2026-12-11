@@ -1,0 +1,15 @@
+{"id": "q01", "type": "single", "question": "How many days per year can I work remotely from another EU country?", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 2}], "key_facts": ["20"]}
+{"id": "q02", "type": "single", "question": "What are the core hours when everyone must be reachable?", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 1}], "key_facts": ["10:00", "15:00"]}
+{"id": "q03", "type": "single", "question": "How much is the home-office allowance?", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 1}], "key_facts": ["300"]}
+{"id": "q04", "type": "single", "question": "Can working students work remotely, and how much?", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 1}], "key_facts": ["50"]}
+{"id": "q05", "type": "single", "question": "How long must a password be?", "answerable": true, "expected": [{"source": "it_security_guidelines.md"}], "key_facts": ["14"]}
+{"id": "q06", "type": "single", "question": "Within what time must a security incident be reported?", "answerable": true, "expected": [{"source": "it_security_guidelines.md"}], "key_facts": ["1 hour"]}
+{"id": "q07", "type": "single", "question": "Am I allowed to paste confidential customer data into a public AI chatbot?", "answerable": true, "expected": [{"source": "it_security_guidelines.md"}], "key_facts": []}
+{"id": "q08", "type": "single", "question": "Which vector search backend does the platform team recommend when documents change often?", "answerable": true, "expected": [{"source": "vector_search_engineering_notes.txt"}], "key_facts": ["ChromaDB"]}
+{"id": "q09", "type": "single", "question": "How was retrieval quality measured in the vector search evaluation?", "answerable": true, "expected": [{"source": "vector_search_engineering_notes.txt"}], "key_facts": ["hit rate"]}
+{"id": "q10", "type": "single", "question": "What are the limitations of the vector search evaluation?", "answerable": true, "expected": [{"source": "vector_search_engineering_notes.txt"}], "key_facts": ["English"]}
+{"id": "q11", "type": "multi-document", "question": "Which documents talk about using the VPN or company devices when working remotely?", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 2}, {"source": "it_security_guidelines.md"}], "key_facts": ["VPN"]}
+{"id": "q12", "type": "multi-document", "question": "Compare what the remote work policy and the IT security guidelines say about protecting company data.", "answerable": true, "expected": [{"source": "remote_work_policy.pdf", "page": 2}, {"source": "it_security_guidelines.md"}], "key_facts": []}
+{"id": "q13", "type": "unanswerable", "question": "How many vacation days do employees get per year?", "answerable": false, "expected": [], "key_facts": []}
+{"id": "q14", "type": "unanswerable", "question": "What is the salary range for working students?", "answerable": false, "expected": [], "key_facts": []}
+{"id": "q15", "type": "unanswerable", "question": "Which cloud provider hosts the Qdrant cluster?", "answerable": false, "expected": [], "key_facts": []}
