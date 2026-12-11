@@ -62,7 +62,9 @@ flowchart LR
 - Upload and index PDF, TXT and DOCX documents
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
-- Grounded prompting: the model is instructed to answer only from retrieved context
+- Grounded prompting: the model is instructed to answer only from retrieved context, and the API abstains without calling the LLM when no passage is relevant enough
+- Follow-up questions are rewritten into standalone questions using the chat history
+- Evaluation script for retrieval quality, citations, grounding and abstention
 - Switchable vector store (FAISS, ChromaDB or Qdrant) through configuration
 - REST API with automatic OpenAPI / Swagger documentation
 - Configuration through environment variables (`.env`)
@@ -80,7 +82,7 @@ flowchart LR
 
 ## Project structure
 
-Layout of the repository (files for answer generation and the API are added next):
+Layout of the repository:
 
 ```
 genai-document-assistant/
@@ -92,14 +94,21 @@ genai-document-assistant/
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   └── chunking.py      # Text splitting
+│   ├── prompts/             # Prompt templates (answer, question rewrite, judge)
 │   ├── rag/
 │   │   ├── embeddings.py    # Embedding model setup
-│   │   ├── vector_store.py  # FAISS / ChromaDB wrapper
-│   │   ├── retriever.py     # Top-k semantic retrieval
-│   │   └── chain.py         # Prompt template + LLM answer chain
+│   │   ├── llm.py           # Chat model setup
+│   │   ├── vector_store.py  # FAISS / ChromaDB / Qdrant behind one interface
+│   │   ├── retriever.py     # Top-k, similarity threshold, optional MMR
+│   │   └── chain.py         # Question rewrite -> grounded prompt -> answer + citations
 │   └── schemas.py           # Pydantic request / response models
+├── evaluation/
+│   ├── golden_samples.jsonl # 15 labelled questions for the sample documents
+│   ├── metrics.py           # Hit rate, MRR, precision, citation accuracy, ...
+│   └── run_eval.py          # Runs the five checks and writes a Markdown report
 ├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
-├── tests/                   # Unit and API tests
+├── tests/                   # Unit and API tests (run offline)
+├── .github/workflows/ci.yml # Lint + tests on every push
 ├── .env.example
 ├── requirements.txt
 └── README.md
@@ -123,7 +132,7 @@ pip install -r requirements.txt
 cp .env.example .env             # then add your OPENAI_API_KEY
 ```
 
-### Index and search documents (current milestone)
+### Index and search from the command line
 
 ```bash
 python -m app.cli ingest data/samples                # load, chunk, embed and store
@@ -140,36 +149,51 @@ pytest          # runs offline: no API key needed, embeddings are faked in tests
 ruff check .
 ```
 
-### Run the API (in progress)
+### Run the API
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-Interactive API docs are then available at `http://localhost:8000/docs`.
+Open the Swagger UI at `http://localhost:8000/docs`, then:
 
-### Planned API endpoints
+1. `POST /documents` → **Try it out** → upload a text-based PDF → **Execute**. The response shows `document_id`, `pages_processed` and `chunks_indexed`.
+2. `POST /query` with
+   ```json
+   {"question": "What is the main objective and methodology of this document?", "top_k": 5}
+   ```
+   The response contains the `answer` with [n] citations, `found` (false when the system abstains) and every retrieved passage in `sources` with file, page, similarity and whether the answer cited it.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/documents` | Upload and index one or more documents |
+| `POST` | `/documents` | Upload and index a PDF, DOCX, TXT or Markdown file |
 | `GET` | `/documents` | List indexed documents |
-| `DELETE` | `/documents/{id}` | Remove a document from the index |
-| `POST` | `/ask` | Ask a question; returns the answer and its sources |
-| `GET` | `/health` | Health check |
+| `DELETE` | `/documents/{document_id}` | Remove a document from the index |
+| `POST` | `/query` | Ask a question (optional `document_ids`, `history`); returns answer and sources |
+| `GET` | `/health` | Health check and active configuration |
+
+### Evaluate retrieval and answers
+
+```bash
+python -m evaluation.run_eval --judge
+```
+
+Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, grounding and abstention for a labelled question set. See [evaluation/README.md](evaluation/README.md) for evaluating your own PDFs.
 
 ## Roadmap
 
 - [x] Project scope, architecture and RAG pipeline design
 - [x] Document ingestion and chunking (PDF, DOCX, TXT, Markdown with file and page metadata)
 - [x] Embeddings and FAISS / ChromaDB indexing behind one interface, with a command-line interface
-- [ ] Retrieval and grounded answer generation with source references
-- [ ] FastAPI endpoints with request validation
-- [ ] Tests (pytest) for ingestion, retrieval and API (ingestion, chunking and vector store done)
-- [ ] Simple web chat interface
-- [ ] Conversation memory for follow-up questions
-- [ ] Retrieval and answer quality evaluation
-- [ ] Docker setup
+- [x] Retrieval and grounded answer generation with source references
+- [x] FastAPI endpoints with request validation
+- [x] Tests (pytest) for ingestion, retrieval, answering, evaluation and API
+- [x] Conversation memory for follow-up questions (question rewriting)
+- [x] Retrieval and answer quality evaluation script
+- [ ] Evaluation results on the sample set and a real PDF in this README
+- [ ] Multi-document comparison mode (per-document retrieval)
+- [ ] Simple web chat interface (React + TypeScript)
+- [ ] Docker setup and deployment
 
 ## Author
 

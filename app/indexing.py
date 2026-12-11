@@ -40,7 +40,7 @@ def ingest_file(
     """Load, chunk and index one file. Returns a short report for the caller."""
     pages = load_document(path, display_name=display_name)
     if not pages:
-        return {"source": display_name or path.name, "status": "empty", "chunks": 0}
+        return {"source": display_name or path.name, "status": "empty", "chunks": 0, "pages": 0}
     chunks = split_documents(pages, settings.chunk_size, settings.chunk_overlap)
     added = index.add_chunks(chunks)
     doc_id = pages[0].metadata["doc_id"]
@@ -49,4 +49,5 @@ def ingest_file(
         "doc_id": doc_id,
         "status": "indexed" if added else "already indexed",
         "chunks": added.get(doc_id, 0),
+        "pages": len(pages),  # pages with extractable text (1 for TXT/MD/DOCX)
     }
