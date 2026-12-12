@@ -127,7 +127,8 @@ genai-document-assistant/
 ├── evaluation/
 │   ├── golden_samples.jsonl # 15 labelled questions for the sample documents
 │   ├── metrics.py           # Hit rate, MRR, precision, citation accuracy, ...
-│   └── run_eval.py          # Runs the five checks and writes a Markdown report
+│   ├── run_eval.py          # Runs the five checks and writes a Markdown report
+│   └── benchmark_xlingual.py # Cross-lingual search benchmark on XQuAD
 ├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
 ├── tests/                   # Unit and API tests (run offline)
 ├── .github/workflows/ci.yml # Lint + tests on every push
@@ -225,6 +226,14 @@ python -m evaluation.run_eval --judge --sleep 7   # --sleep keeps within Gemini 
 ```
 
 Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, grounding and abstention for a labelled question set. See [evaluation/README.md](evaluation/README.md) for evaluating your own PDFs.
+
+### Benchmark cross-lingual search
+
+```bash
+python -m evaluation.benchmark_xlingual --no-rerank
+```
+
+Compares Ctrl+F, BM25, vector, hybrid and hybrid + reranker on [XQuAD](https://github.com/google-deepmind/xquad) (the same 1190 questions in 11 languages, public data), reporting Recall@1, Recall@5 and MRR@10 per query language. Results will be added here from a full run. See [evaluation/README.md](evaluation/README.md#cross-lingual-search-benchmark) for details and caveats.
 
 ## How search works
 

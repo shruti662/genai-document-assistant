@@ -47,3 +47,30 @@ Change one setting in `.env`, re-run, and compare the summary tables:
 ## Free-tier note
 
 With the default free setup (Gemini + local embeddings), a full run with `--judge` makes about 30 Gemini requests for the 15 sample questions. Add `--sleep 7` to stay under the free tier's requests-per-minute limit; the client also retries automatically when it is rate-limited.
+
+## Cross-lingual search benchmark
+
+`benchmark_xlingual.py` compares the search modes on public data: [XQuAD](https://github.com/google-deepmind/xquad) (CC BY-SA 4.0), 240 Wikipedia paragraphs with 1190 questions professionally translated into 11 languages. The paragraphs are indexed in one language (English by default) and the same questions are asked in every language.
+
+```bash
+python -m evaluation.benchmark_xlingual --no-rerank        # fast: 5 to 10 minutes on a laptop
+python -m evaluation.benchmark_xlingual                    # + reranker: much slower on CPU
+python -m evaluation.benchmark_xlingual --languages en de hi --max-questions 100
+python -m evaluation.benchmark_xlingual --corpus-lang de   # German paragraphs instead
+```
+
+| Method | What it does |
+| --- | --- |
+| `exact` | Ctrl+F: the whole question as one literal phrase |
+| `keyword` | BM25 over words |
+| `vector` | Multilingual embeddings (`EMBEDDING_MODEL`) |
+| `hybrid` | BM25 + vector, merged with Reciprocal Rank Fusion |
+| `hybrid+rerank` | Hybrid, then the cross-encoder re-scores the top 20 |
+
+It reports Recall@1, Recall@5, MRR@10 and milliseconds per query per language, as Markdown and JSON in `evaluation/results/`. The data is downloaded on first use into `data/xquad/` and is not committed.
+
+Things to keep in mind when reading the numbers:
+- The English questions come from SQuAD, whose annotators wrote them while reading the paragraph, so they reuse its words. Keyword search looks very strong on English for that reason. The cross-language rows are the interesting ones.
+- Ctrl+F with a whole question almost never matches. That is the everyday problem this project solves, not a tuned-to-lose baseline.
+- The paragraphs are clean text, so this measures retrieval only, not PDF extraction or OCR.
+- The 200-question sample is fixed (seed 0) and the same for every language and method.
