@@ -14,7 +14,7 @@ def settings(**kw) -> Settings:
 def test_free_setup_is_the_default():
     s = settings()
     assert (s.llm_provider, s.embedding_provider) == ("gemini", "local")
-    assert s.chat_model_name == "gemini-2.5-flash"
+    assert s.chat_model_name == "gemini-3.5-flash-lite"
     assert s.embedding_model_name == "BAAI/bge-small-en-v1.5"
 
 
@@ -49,7 +49,7 @@ def test_local_embeddings_normalise_and_add_bge_query_instruction(monkeypatch):
 def test_gemini_chat_model_is_created_with_key():
     llm = get_chat_model(settings(google_api_key="test-key"))
     assert type(llm).__name__ == "ChatGoogleGenerativeAI"
-    assert llm.model.endswith("gemini-2.5-flash")
+    assert llm.model.endswith("gemini-3.5-flash-lite")
 
 
 def test_missing_keys_raise_clear_errors():

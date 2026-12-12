@@ -136,18 +136,24 @@ def delete_document(document_id: str, services: ServicesDep) -> None:
 @app.post("/query", response_model=QueryResponse, tags=["question answering"])
 def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
     s = services.settings
-    result = answer_question(
-        request.question,
-        services.index,
-        services.llm,
-        k=request.top_k or s.top_k,
-        min_similarity=s.min_similarity
-        if request.min_similarity is None
-        else request.min_similarity,
-        doc_ids=request.document_ids,
-        history=[t.model_dump() for t in request.history] if request.history else None,
-        use_mmr=s.use_mmr,
-    )
+    try:
+        result = answer_question(
+            request.question,
+            services.index,
+            services.llm,
+            k=request.top_k or s.top_k,
+            min_similarity=s.min_similarity
+            if request.min_similarity is None
+            else request.min_similarity,
+            doc_ids=request.document_ids,
+            history=[t.model_dump() for t in request.history] if request.history else None,
+            use_mmr=s.use_mmr,
+        )
+    except Exception as e:  # provider errors: invalid key, retired model, quota exceeded
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"The {s.llm_provider} model '{s.chat_model_name}' returned an error: {e}",
+        ) from e
     sources = [
         Source(
             number=i,

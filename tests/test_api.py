@@ -113,3 +113,16 @@ def test_missing_api_key_returns_503(tmp_path, monkeypatch):
     assert "GOOGLE_API_KEY" in r.json()["detail"]
     get_settings.cache_clear()
     main._build_services.cache_clear()
+
+
+def test_llm_provider_error_returns_502_with_message(client, services, samples_dir):
+    upload(client, samples_dir / "remote_work_policy.pdf")
+
+    class FailingLLM:
+        def invoke(self, messages):
+            raise RuntimeError("404 NOT_FOUND: model is no longer available")
+
+    services.llm = FailingLLM()
+    r = client.post("/query", json={"question": "Can I work from abroad in the EU?"})
+    assert r.status_code == 502
+    assert "no longer available" in r.json()["detail"]
