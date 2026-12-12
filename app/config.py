@@ -35,7 +35,8 @@ class Settings(BaseSettings):
         "openai": "gpt-6-luna",
     }
     DEFAULT_EMBEDDING_MODELS: ClassVar[dict[str, str]] = {
-        "local": "BAAI/bge-small-en-v1.5",
+        # Multilingual (~100 languages): a question in one language finds passages in another.
+        "local": "intfloat/multilingual-e5-small",
         "openai": "text-embedding-3-small",
     }
 
@@ -49,6 +50,11 @@ class Settings(BaseSettings):
     # "not found" without calling the LLM. Tune with the evaluation script.
     min_similarity: float = Field(default=0.2, ge=-1, le=1)
     use_mmr: bool = False  # diversify the top-k with maximal marginal relevance
+    # exact (Ctrl+F) | keyword (BM25) | vector (embeddings) | hybrid (BM25 + vector, fused)
+    search_mode: Literal["exact", "keyword", "vector", "hybrid"] = "hybrid"
+    rerank: bool = True  # re-score the top candidates with a multilingual cross-encoder
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    rerank_candidates: int = Field(default=20, gt=0)  # how many candidates the reranker sees
 
     # Vector store
     vector_store: Literal["faiss", "chroma", "qdrant"] = "faiss"

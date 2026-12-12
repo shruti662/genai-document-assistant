@@ -20,24 +20,30 @@ from app.ingestion.loaders import SUPPORTED_EXTENSIONS
 from app.rag.chain import answer_question
 from app.rag.embeddings import MissingAPIKeyError
 from app.rag.llm import get_chat_model
+from app.rag.retriever import retrieve
 from app.rag.vector_store import DocumentIndex
 from app.schemas import (
     DocumentInfo,
     DocumentUploadResponse,
     QueryRequest,
     QueryResponse,
+    SearchHit,
+    SearchRequest,
+    SearchResponse,
     Source,
 )
+from app.search.rerank import Reranker, get_reranker
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 app = FastAPI(
     title="GenAI Document Assistant",
     description=(
-        "Retrieval-augmented generation over your own documents. Upload PDF, DOCX, TXT or "
-        "Markdown files, then ask questions and get answers that cite file and page."
+        "Multilingual search and question answering over your own documents. Upload PDF, "
+        "DOCX, TXT or Markdown files, search them in any language (keyword + meaning, "
+        "reranked), and ask questions to get answers that cite file and page."
     ),
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -46,12 +52,15 @@ class Services:
     settings: Settings
     index: DocumentIndex
     llm: BaseChatModel
+    reranker: Reranker | None = None
 
 
 @lru_cache
 def _build_services() -> Services:
     settings = get_settings()
-    return Services(settings, open_index(settings), get_chat_model(settings))
+    return Services(
+        settings, open_index(settings), get_chat_model(settings), get_reranker(settings)
+    )
 
 
 def get_services() -> Services:
@@ -73,6 +82,8 @@ def health(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
         "llm_provider": settings.llm_provider,
         "chat_model": settings.chat_model_name,
         "embedding_provider": settings.embedding_provider,
+        "search_mode": settings.search_mode,
+        "reranker": settings.reranker_model if settings.rerank else None,
     }
 
 
@@ -133,6 +144,45 @@ def delete_document(document_id: str, services: ServicesDep) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
 
 
+@app.post("/search", response_model=SearchResponse, tags=["search"])
+def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
+    """Find passages in any language, like Ctrl+F that understands meaning. No LLM call."""
+    s = services.settings
+    mode = request.mode or s.search_mode
+    use_rerank = s.rerank if request.rerank is None else request.rerank
+    if use_rerank and services.reranker is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "The reranker is disabled (RERANK=false in .env)."
+        )
+    chunks = retrieve(
+        services.index,
+        request.query,
+        k=request.top_k or s.top_k,
+        min_similarity=request.min_similarity,
+        doc_ids=request.document_ids,
+        mode=mode,
+        reranker=services.reranker if use_rerank else None,
+        candidates=s.rerank_candidates,
+    )
+    hits = [
+        SearchHit(
+            rank=i,
+            filename=c.document.metadata["source"],
+            page=c.document.metadata.get("page"),
+            document_id=c.document.metadata["doc_id"],
+            chunk_id=c.document.metadata["chunk_id"],
+            score=c.score,
+            similarity=c.similarity,
+            keyword_score=c.keyword_score,
+            rerank_score=c.rerank_score,
+            matched_terms=c.matched_terms,
+            text=c.document.page_content,
+        )
+        for i, c in enumerate(chunks, start=1)
+    ]
+    return SearchResponse(query=request.query, mode=mode, reranked=use_rerank, hits=hits)
+
+
 @app.post("/query", response_model=QueryResponse, tags=["question answering"])
 def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
     s = services.settings
@@ -148,6 +198,9 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
             doc_ids=request.document_ids,
             history=[t.model_dump() for t in request.history] if request.history else None,
             use_mmr=s.use_mmr,
+            mode=s.search_mode,
+            reranker=services.reranker,
+            candidates=s.rerank_candidates,
         )
     except Exception as e:  # provider errors: invalid key, retired model, quota exceeded
         raise HTTPException(
@@ -161,7 +214,7 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
             page=c.document.metadata.get("page"),
             document_id=c.document.metadata["doc_id"],
             chunk_id=c.document.metadata["chunk_id"],
-            similarity=round(c.score, 4),
+            similarity=c.similarity,
             cited=i in result.cited,
             text=c.document.page_content,
         )

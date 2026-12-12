@@ -7,3 +7,4 @@ Rules:
 4. If the passages contradict each other, say so and cite both.
 5. When the question asks to compare documents, structure the answer per document and cite each one.
 6. Be concise: a short paragraph or a few bullet points. Do not mention "passages" or "context" in the answer; just cite.
+7. Answer in the language of the question, even when the passages are in another language. Exception: the "not found" sentence from rule 3 is always written exactly as given, in English.

@@ -57,9 +57,54 @@ class Source(BaseModel):
     page: int | None
     document_id: str
     chunk_id: str
-    similarity: float = Field(description="Cosine similarity between question and passage")
+    similarity: float | None = Field(
+        description="Cosine similarity between question and passage (None: keyword-only hit)"
+    )
     cited: bool = Field(description="Whether the answer actually cites this passage")
     text: str
+
+
+SearchModeName = Literal["exact", "keyword", "vector", "hybrid"]
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(
+        min_length=1, max_length=2000, description="Words or a question, any language"
+    )
+    top_k: int | None = Field(default=None, ge=1, le=50, description="Default: TOP_K setting")
+    mode: SearchModeName | None = Field(default=None, description="Default: SEARCH_MODE setting")
+    rerank: bool | None = Field(default=None, description="Default: RERANK setting")
+    document_ids: list[str] | None = Field(default=None, description="Only search these documents")
+    min_similarity: float = Field(
+        default=0.0, ge=-1, le=1, description="Drop vector hits below this cosine similarity"
+    )
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [{"query": "Wie viele Tage darf ich im Ausland arbeiten?", "top_k": 5}]
+        }
+    }
+
+
+class SearchHit(BaseModel):
+    rank: int
+    filename: str
+    page: int | None
+    document_id: str
+    chunk_id: str
+    score: float = Field(description="Final ranking score (higher = better; scale depends on mode)")
+    similarity: float | None = Field(description="Cosine similarity (vector search)")
+    keyword_score: float | None = Field(description="BM25 score, or match count in exact mode")
+    rerank_score: float | None = Field(description="Cross-encoder relevance, if reranked")
+    matched_terms: list[str] = Field(description="Query words found literally in the passage")
+    text: str
+
+
+class SearchResponse(BaseModel):
+    query: str
+    mode: SearchModeName
+    reranked: bool
+    hits: list[SearchHit]
 
 
 class QueryResponse(BaseModel):

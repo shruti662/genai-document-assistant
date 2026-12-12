@@ -8,8 +8,14 @@ why each embedding model gets its own index folder (see app/indexing.py).
 
 Providers (EMBEDDING_PROVIDER):
 - local   open-source sentence-transformers model running on your machine.
-          Free, no rate limits, works offline. Default: BAAI/bge-small-en-v1.5
-          (384 dimensions, ~130 MB download on first use).
+          Free, no rate limits, works offline. Default:
+          intfloat/multilingual-e5-small (MIT license, ~100 languages,
+          384 dimensions, ~470 MB download on first use). Because it was
+          trained on many languages at once, "Urlaub" (German) and
+          "vacation" (English) get similar vectors: a question in one
+          language finds passages in another (cross-lingual search).
+          Larger options: intfloat/multilingual-e5-base, BAAI/bge-m3.
+          English-only option: BAAI/bge-small-en-v1.5.
 - openai  OpenAI embeddings API (paid). Default: text-embedding-3-small.
 """
 
@@ -22,6 +28,20 @@ from app.config import Settings
 # BGE models were trained with this instruction in front of search queries
 # (not in front of passages); adding it improves retrieval.
 BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+# E5 models were trained with "query: " / "passage: " in front of every text and
+# perform noticeably worse without them.
+E5_QUERY_PREFIX = "query: "
+E5_PASSAGE_PREFIX = "passage: "
+
+
+def model_prompts(model: str) -> tuple[str | None, str | None]:
+    """(query prefix, passage prefix) that a model family expects, if any."""
+    name = model.lower()
+    if "e5" in name:
+        return E5_QUERY_PREFIX, E5_PASSAGE_PREFIX
+    if "bge" in name and "m3" not in name:  # bge-m3 needs no instruction
+        return BGE_QUERY_INSTRUCTION, None
+    return None, None
 
 
 class MissingAPIKeyError(RuntimeError):
@@ -39,12 +59,16 @@ def get_embeddings(settings: Settings) -> Embeddings:
     if settings.embedding_provider == "local":
         from langchain_huggingface import HuggingFaceEmbeddings
 
+        query_prefix, passage_prefix = model_prompts(model)
+        encode_kwargs = {"normalize_embeddings": True}  # unit vectors -> cosine similarity
         query_kwargs = {"normalize_embeddings": True}
-        if "bge" in model.lower():
-            query_kwargs["prompt"] = BGE_QUERY_INSTRUCTION
+        if passage_prefix:
+            encode_kwargs["prompt"] = passage_prefix
+        if query_prefix:
+            query_kwargs["prompt"] = query_prefix
         return HuggingFaceEmbeddings(
             model_name=model,
-            encode_kwargs={"normalize_embeddings": True},  # unit vectors -> cosine similarity
+            encode_kwargs=encode_kwargs,
             query_encode_kwargs=query_kwargs,
         )
 

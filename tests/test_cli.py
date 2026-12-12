@@ -10,6 +10,7 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # no .env here, storage goes to tmp_path
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "storage"))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("RERANK", "false")  # the real reranker is a 2 GB download
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

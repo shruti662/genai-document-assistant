@@ -29,7 +29,11 @@ def test_parse_judge_tolerates_code_fences():
 
 def test_full_run_on_samples_produces_report(samples_dir, tmp_path):
     settings = Settings(
-        _env_file=None, storage_dir=tmp_path, vector_store="faiss", min_similarity=0.2
+        _env_file=None,
+        storage_dir=tmp_path,
+        vector_store="faiss",
+        min_similarity=0.2,
+        rerank=False,
     )
     questions = load_questions(DEFAULT_QUESTIONS)
     llm = RecordingChatModel(["Answer [1]."] * 100)
