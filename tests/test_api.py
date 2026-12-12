@@ -17,6 +17,7 @@ def services(tmp_path):
         chunk_size=500,
         chunk_overlap=50,
         min_similarity=0.2,
+        rerank=False,
     )
     index = DocumentIndex(KeywordEmbeddings(), "qdrant", tmp_path)
     svc = Services(settings, index, RecordingChatModel([]))
@@ -126,3 +127,23 @@ def test_llm_provider_error_returns_502_with_message(client, services, samples_d
     r = client.post("/query", json={"question": "Can I work from abroad in the EU?"})
     assert r.status_code == 502
     assert "no longer available" in r.json()["detail"]
+
+
+def test_search_endpoint_returns_ranked_hits_with_scores(client, samples_dir):
+    upload(client, samples_dir / "remote_work_policy.pdf")
+    upload(client, samples_dir / "it_security_guidelines.md")
+    r = client.post("/search", json={"query": "work from abroad EU", "top_k": 3, "rerank": False})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["mode"] == "hybrid" and body["reranked"] is False
+    top = body["hits"][0]
+    assert top["rank"] == 1 and top["filename"] == "remote_work_policy.pdf"
+    assert top["page"] == 2 and "abroad" in top["matched_terms"]
+
+    r = client.post("/search", json={"query": "MFA", "mode": "exact", "rerank": False})
+    assert {h["filename"] for h in r.json()["hits"]} == {"it_security_guidelines.md"}
+
+
+def test_search_with_disabled_reranker_is_a_clear_error(client):
+    r = client.post("/search", json={"query": "anything", "rerank": True})
+    assert r.status_code == 400 and "RERANK" in r.json()["detail"]

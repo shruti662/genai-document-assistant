@@ -1,10 +1,11 @@
-# GenAI Document Assistant – RAG-Based Chatbot
+# GenAI Document Assistant – Multilingual Document Search and RAG
 
-Ask questions in natural language about your own documents and get answers that are grounded in the source text, with references to the passages they came from.
+Search your documents **in any language** and ask questions about them. Type a word or a question in Hindi, German or English and find the matching passages in a PDF written in another language, ranked by meaning and not only by exact words. Answers are grounded in the source text and cite file and page.
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white)
+![Multilingual](https://img.shields.io/badge/search-~100%20languages-6f42c1)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
@@ -22,6 +23,8 @@ Finding one answer in long PDFs, reports or internal documentation usually means
 2. When a user asks a question, the most relevant chunks are retrieved by semantic search.
 3. A large language model (LLM) generates an answer **only from the retrieved context** and cites the source passages.
 
+Search works across languages: **hybrid search** combines keyword matching (BM25, like a smarter Ctrl+F) with a **multilingual embedding model**, and a **cross-encoder reranker** puts the best passages first. See [How search works](#how-search-works).
+
 The service is exposed through a **FastAPI** REST API, so it can be used on its own or integrated into other applications.
 
 ## Architecture
@@ -35,9 +38,17 @@ flowchart LR
         D --> E[(Vector store<br/>FAISS / ChromaDB)]
     end
 
+    subgraph Search
+        Q[Query or question<br/>any language] --> K[Keyword search<br/>BM25]
+        Q --> V[Vector search<br/>multilingual-e5]
+        E --> V
+        K --> F[Rank fusion<br/>RRF]
+        V --> F
+        F --> X[Reranker<br/>bge-reranker-v2-m3]
+    end
+
     subgraph Question answering
-        Q[User question] --> R[Retriever<br/>top-k semantic search]
-        E --> R
+        X --> R[Top-k passages]
         R --> P[Prompt template<br/>context + question]
         P --> L[LLM<br/>Gemini or OpenAI API]
         L --> O[Answer + source references]
@@ -53,14 +64,17 @@ flowchart LR
 |---|---|---|
 | Ingestion | Load documents and extract plain text | LangChain document loaders |
 | Chunking | Split text into overlapping chunks so context is not cut mid-thought | `RecursiveCharacterTextSplitter` |
-| Embedding | Convert each chunk into a dense vector | Local `BAAI/bge-small-en-v1.5` (sentence-transformers) or OpenAI embeddings |
-| Indexing | Store vectors with metadata (file name, page) | FAISS (local) or ChromaDB (persistent) |
-| Retrieval | Find the top-k chunks most similar to the question | LangChain retriever |
+| Embedding | Convert each chunk into a dense vector in a space shared by ~100 languages | Local `intfloat/multilingual-e5-small` (sentence-transformers) or OpenAI embeddings |
+| Indexing | Store vectors with metadata (file name, page), plus the chunk text for keyword search | FAISS, ChromaDB or Qdrant |
+| Retrieval | Keyword (BM25) and vector search, merged with Reciprocal Rank Fusion, then reranked by a cross-encoder | Own BM25 + RRF implementation, sentence-transformers `CrossEncoder` |
 | Generation | Answer from the retrieved context only, citing sources; say "not found" when the context does not contain the answer | Google Gemini or OpenAI API, prompt templates |
 
 ## Features
 
 - Upload and index PDF, TXT and DOCX documents
+- Cross-lingual search: query in one language, find passages in another (about 100 languages)
+- Four search modes to compare: `exact` (Ctrl+F), `keyword` (BM25), `vector` (meaning) and `hybrid` (both, fused), plus optional cross-encoder reranking
+- Language-independent keyword search, including scripts written without spaces (Chinese, Japanese, Thai)
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
 - Grounded prompting: the model is instructed to answer only from retrieved context, and the API abstains without calling the LLM when no passage is relevant enough
@@ -76,7 +90,8 @@ flowchart LR
 |---|---|
 | Language | Python 3.11 |
 | LLMs | Google Gemini, OpenAI API (switchable with `LLM_PROVIDER`) |
-| Embeddings | sentence-transformers (local, free), OpenAI embeddings (switchable with `EMBEDDING_PROVIDER`) |
+| Embeddings | sentence-transformers with multilingual-e5 (local, free), OpenAI embeddings (switchable with `EMBEDDING_PROVIDER`) |
+| Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
@@ -101,8 +116,13 @@ genai-document-assistant/
 │   │   ├── embeddings.py    # Embedding model setup
 │   │   ├── llm.py           # Chat model setup
 │   │   ├── vector_store.py  # FAISS / ChromaDB / Qdrant behind one interface
-│   │   ├── retriever.py     # Top-k, similarity threshold, optional MMR
+│   │   ├── retriever.py     # Search modes, similarity threshold, fusion, reranking, MMR
 │   │   └── chain.py         # Question rewrite -> grounded prompt -> answer + citations
+│   ├── search/
+│   │   ├── text.py          # Unicode tokenizer for any language
+│   │   ├── keyword.py       # BM25 and exact (Ctrl+F) matching
+│   │   ├── fusion.py        # Reciprocal Rank Fusion
+│   │   └── rerank.py        # Multilingual cross-encoder reranker
 │   └── schemas.py           # Pydantic request / response models
 ├── evaluation/
 │   ├── golden_samples.jsonl # 15 labelled questions for the sample documents
@@ -129,7 +149,8 @@ By default the project costs nothing to run:
 
 | Part | Default | Cost |
 |---|---|---|
-| Embeddings | `BAAI/bge-small-en-v1.5`, runs locally via sentence-transformers | Free, no limits, works offline after a ~130 MB download on first use |
+| Embeddings | `intfloat/multilingual-e5-small`, runs locally via sentence-transformers | Free, no limits, works offline after a ~470 MB download on first use |
+| Reranker | `BAAI/bge-reranker-v2-m3`, runs locally | Free, ~2.2 GB download on first use; set `RERANK=false` to skip it |
 | Answers | Google Gemini `gemini-3.5-flash-lite` via the free tier | Free within Google's daily and per-minute limits |
 | Vector store | Qdrant in embedded mode (local files) | Free |
 
@@ -158,7 +179,10 @@ cp .env.example .env             # then paste your GOOGLE_API_KEY into .env
 ```bash
 python -m app.cli ingest data/samples                # load, chunk, embed and store
 python -m app.cli list                               # indexed documents and chunk counts
-python -m app.cli search "Can I work from abroad?"   # top-k chunks with file, page and similarity
+python -m app.cli search "Can I work from abroad?"   # hybrid search + reranking (defaults)
+python -m app.cli search "Arbeiten im Ausland"       # German query, English documents
+python -m app.cli search "abroad" --mode exact       # plain Ctrl+F, for comparison
+python -m app.cli search "MFA" --mode keyword --no-rerank
 ```
 
 Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends; nothing else changes. Qdrant runs embedded by default, or against a server via `QDRANT_URL`.
@@ -190,6 +214,7 @@ Open the Swagger UI at `http://localhost:8000/docs`, then:
 | `POST` | `/documents` | Upload and index a PDF, DOCX, TXT or Markdown file |
 | `GET` | `/documents` | List indexed documents |
 | `DELETE` | `/documents/{document_id}` | Remove a document from the index |
+| `POST` | `/search` | Find passages in any language (`mode`: exact, keyword, vector, hybrid; `rerank`); no LLM call |
 | `POST` | `/query` | Ask a question (optional `document_ids`, `history`); returns answer and sources |
 | `GET` | `/health` | Health check and active configuration |
 
@@ -200,6 +225,19 @@ python -m evaluation.run_eval --judge --sleep 7   # --sleep keeps within Gemini 
 ```
 
 Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, grounding and abstention for a labelled question set. See [evaluation/README.md](evaluation/README.md) for evaluating your own PDFs.
+
+## How search works
+
+Plain Ctrl+F only finds the exact characters you type. It misses "vacation" when the document says "annual leave", and it can't find "Urlaub" (German) in an English document. This project combines two complementary methods and then double-checks the result:
+
+1. **Keyword search with BM25** ([app/search/keyword.py](app/search/keyword.py)). Every chunk is scored by how many query words it contains, weighting rare words (like "GDPR" or "Article 17") higher than common ones and not rewarding long chunks just for being long. It is very good at names, numbers and codes. The tokenizer works on Unicode categories, so it handles any script. For Chinese, Japanese and Thai, which have no spaces between words, it indexes overlapping character pairs.
+2. **Vector search with a multilingual embedding model** ([app/rag/embeddings.py](app/rag/embeddings.py)). `multilingual-e5` was trained on text in about 100 languages, so sentences with the same meaning get similar vectors whatever their language. This finds synonyms, paraphrases and translations, which keyword search can't.
+3. **Reciprocal Rank Fusion** ([app/search/fusion.py](app/search/fusion.py)). The two ranked lists are merged by rank rather than by raw score (BM25 and cosine scores are on different scales): `score = Σ 1 / (60 + rank)`. A passage ranked high by both methods wins.
+4. **Cross-encoder reranking** ([app/search/rerank.py](app/search/rerank.py)). The top 20 candidates are re-scored by `bge-reranker-v2-m3`, which reads the query and the passage *together*. That is more accurate than comparing two separate vectors, but too slow to run over every chunk, so it only sees the shortlist.
+
+In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search returns nothing, so `/query` answers "not found" instead of guessing.
+
+> **Tuning note:** e5 models give high cosine scores to almost everything (often 0.7 to 0.9), so `MIN_SIMILARITY` needs a higher value than with other models. Measure it with the evaluation script instead of guessing.
 
 ## Roadmap
 
@@ -216,6 +254,16 @@ Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, groundi
 - [ ] Simple web chat interface (React + TypeScript)
 - [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
 - [ ] Docker setup and deployment
+
+**Multilingual document toolkit (in progress)**
+
+- [x] Phase 1a: cross-lingual hybrid search (BM25 + multilingual embeddings + RRF + cross-encoder reranking), `/search` endpoint
+- [ ] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
+- [ ] Phase 1c: highlight the matching words at their exact position on the PDF page
+- [ ] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
+- [ ] Phase 3: translate English PDFs into other languages and download them with the layout kept
+- [ ] Phase 4: web UI with a PDF viewer and a free public demo
+- [ ] Later: translation from any language to any language, simple PDF editing
 
 ## Author
 

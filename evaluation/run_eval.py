@@ -30,6 +30,7 @@ from app.indexing import collect_files, ingest_file, open_index
 from app.rag.chain import answer_question, format_context, load_prompt, message_text
 from app.rag.llm import get_chat_model
 from app.rag.retriever import retrieve
+from app.search.rerank import get_reranker
 from evaluation import metrics as m
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,7 +53,8 @@ def _meta(chunk) -> dict:
         "source": md["source"],
         "page": md.get("page"),
         "chunk_id": md["chunk_id"],
-        "similarity": round(chunk.score, 4),
+        "similarity": None if chunk.similarity is None else round(chunk.similarity, 4),
+        "score": round(chunk.score, 4),
         "text": chunk.document.page_content,
     }
 
@@ -77,6 +79,12 @@ def run(
     sleep: float = 0.0,
 ) -> dict:
     index = open_index(settings, embeddings)
+    reranker = get_reranker(settings)
+    search = {
+        "mode": settings.search_mode,
+        "reranker": reranker,
+        "candidates": settings.rerank_candidates,
+    }
     ingestion = [ingest_file(index, f, settings) for f in collect_files(docs)]
     doc_list = index.list_documents()
     if generate and llm is None:
@@ -97,11 +105,14 @@ def run(
                 k=top_k,
                 min_similarity=settings.min_similarity,
                 use_mmr=settings.use_mmr,
+                **search,
             )
             chunks, answer, found = result.chunks, result.answer, result.found
             cited_numbers, invalid = result.cited, result.invalid_citations
         else:
-            chunks = retrieve(index, q["question"], k=top_k, min_similarity=settings.min_similarity)
+            chunks = retrieve(
+                index, q["question"], k=top_k, min_similarity=settings.min_similarity, **search
+            )
             answer, found, cited_numbers, invalid = None, None, [], []
         latency = time.perf_counter() - started
 
@@ -152,6 +163,8 @@ def run(
             "top_k": top_k,
             "min_similarity": settings.min_similarity,
             "use_mmr": settings.use_mmr,
+            "search_mode": settings.search_mode,
+            "reranker": settings.reranker_model if reranker else None,
         },
         "ingestion": ingestion,
         "documents": doc_list,
@@ -271,18 +284,19 @@ def render_report(res: dict) -> str:
                 "",
             ]
         if not r["retrieved"]:
-            lines += ["_No passage passed the similarity threshold._", ""]
+            lines += ["_No passage was retrieved (nothing passed the similarity threshold)._", ""]
             continue
         lines += [
-            "| # | Source | Page | Similarity | Auto relevant | Your check: relevant? "
+            "| # | Source | Page | Similarity | Score | Auto relevant | Your check: relevant? "
             "| Passage start |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for i, p in enumerate(r["retrieved"], start=1):
             auto = {True: "yes", False: "no"}.get(p.get("relevant"), "")
+            sim = "-" if p["similarity"] is None else f"{p['similarity']:.3f}"
             start = " ".join(p["text"].split())[:90].replace("|", "/")
             lines.append(
-                f"| {i} | {p['source']} | {p['page'] or '-'} | {p['similarity']:.3f} | {auto} | "
+                f"| {i} | {p['source']} | {p['page'] or '-'} | {sim} | {p['score']:.3f} | {auto} | "
                 f"| {start}... |"
             )
         lines.append("")

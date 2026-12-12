@@ -1,11 +1,10 @@
 """Command-line interface for the pipeline built so far.
 
-    python -m app.cli ingest data/samples           # load, chunk, embed, store
-    python -m app.cli list                          # show indexed documents
-    python -m app.cli search "remote work abroad"   # semantic search with sources
-    python -m app.cli delete <doc_id>
-
-Answer generation (`ask`) is added in week 2 on top of `search`.
+python -m app.cli ingest data/samples           # load, chunk, embed, store
+python -m app.cli list                          # show indexed documents
+python -m app.cli search "remote work abroad"   # hybrid search (SEARCH_MODE) with sources
+python -m app.cli search "Urlaub" --mode vector --no-rerank
+python -m app.cli delete <doc_id>
 """
 
 from __future__ import annotations
@@ -18,6 +17,8 @@ from app.config import get_settings
 from app.indexing import collect_files, ingest_file, open_index
 from app.ingestion.loaders import UnsupportedFileTypeError
 from app.rag.embeddings import MissingAPIKeyError
+from app.rag.retriever import SEARCH_MODES, retrieve
+from app.search.rerank import get_reranker
 
 
 def _source_label(metadata: dict) -> str:
@@ -51,14 +52,36 @@ def cmd_list(index, settings, args) -> int:
     return 0
 
 
+def _scores(chunk) -> str:
+    parts = []
+    if chunk.similarity is not None:
+        parts.append(f"similarity={chunk.similarity:.3f}")
+    if chunk.keyword_score is not None:
+        parts.append(f"keyword={chunk.keyword_score:.2f}")
+    if chunk.rerank_score is not None:
+        parts.append(f"rerank={chunk.rerank_score:.3f}")
+    return "  ".join(parts)
+
+
 def cmd_search(index, settings, args) -> int:
-    results = index.search(args.query, k=args.k or settings.top_k, doc_ids=args.doc or None)
+    mode = args.mode or settings.search_mode
+    reranker = None if args.no_rerank else get_reranker(settings)
+    results = retrieve(
+        index,
+        args.query,
+        k=args.k or settings.top_k,
+        doc_ids=args.doc or None,
+        mode=mode,
+        reranker=reranker,
+        candidates=settings.rerank_candidates,
+    )
     if not results:
         print("No results. Is the index empty?")
         return 0
-    for rank, (doc, score) in enumerate(results, start=1):
-        print(f"\n[{rank}] {_source_label(doc.metadata)}   similarity={score:.3f}")
-        print(textwrap.indent(textwrap.shorten(doc.page_content, 400), "    "))
+    print(f"mode={mode}  rerank={'on' if reranker else 'off'}")
+    for rank, chunk in enumerate(results, start=1):
+        print(f"\n[{rank}] {_source_label(chunk.document.metadata)}   {_scores(chunk)}")
+        print(textwrap.indent(textwrap.shorten(chunk.document.page_content, 400), "    "))
     return 0
 
 
@@ -79,8 +102,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("list", help="list indexed documents")
     p.set_defaults(func=cmd_list)
 
-    p = sub.add_parser("search", help="semantic search over indexed chunks")
+    p = sub.add_parser("search", help="search indexed chunks (any language)")
     p.add_argument("query")
+    p.add_argument("--mode", choices=SEARCH_MODES, help="default: SEARCH_MODE setting")
+    p.add_argument("--no-rerank", action="store_true", help="skip the cross-encoder reranker")
     p.add_argument("-k", type=int, default=None, help="number of chunks (default: TOP_K)")
     p.add_argument("--doc", action="append", help="restrict to a doc_id (repeatable)")
     p.set_defaults(func=cmd_search)

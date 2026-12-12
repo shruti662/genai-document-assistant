@@ -15,7 +15,8 @@ def test_free_setup_is_the_default():
     s = settings()
     assert (s.llm_provider, s.embedding_provider) == ("gemini", "local")
     assert s.chat_model_name == "gemini-3.5-flash-lite"
-    assert s.embedding_model_name == "BAAI/bge-small-en-v1.5"
+    assert s.embedding_model_name == "intfloat/multilingual-e5-small"
+    assert (s.search_mode, s.rerank) == ("hybrid", True)
 
 
 def test_model_override_wins_over_provider_default():
@@ -27,10 +28,10 @@ def test_each_embedding_model_gets_its_own_index_folder(tmp_path):
     local = index_dir(settings(storage_dir=tmp_path))
     openai = index_dir(settings(storage_dir=tmp_path, embedding_provider="openai"))
     assert local != openai
-    assert local.name == "local-baai-bge-small-en-v1-5"
+    assert local.name == "local-intfloat-multilingual-e5-small"
 
 
-def test_local_embeddings_normalise_and_add_bge_query_instruction(monkeypatch):
+def _capture_hf(monkeypatch) -> dict:
     captured = {}
 
     class FakeHF:
@@ -40,10 +41,23 @@ def test_local_embeddings_normalise_and_add_bge_query_instruction(monkeypatch):
     import langchain_huggingface
 
     monkeypatch.setattr(langchain_huggingface, "HuggingFaceEmbeddings", FakeHF)
+    return captured
+
+
+def test_e5_embeddings_get_query_and_passage_prefixes(monkeypatch):
+    captured = _capture_hf(monkeypatch)
     get_embeddings(settings())
-    assert captured["model_name"] == "BAAI/bge-small-en-v1.5"
+    assert captured["model_name"] == "intfloat/multilingual-e5-small"
+    assert captured["encode_kwargs"] == {"normalize_embeddings": True, "prompt": "passage: "}
+    assert captured["query_encode_kwargs"] == {"normalize_embeddings": True, "prompt": "query: "}
+
+
+def test_bge_embeddings_get_query_instruction_only(monkeypatch):
+    captured = _capture_hf(monkeypatch)
+    get_embeddings(settings(embedding_model="BAAI/bge-small-en-v1.5"))
     assert captured["encode_kwargs"] == {"normalize_embeddings": True}
     assert captured["query_encode_kwargs"]["prompt"] == emb.BGE_QUERY_INSTRUCTION
+    assert emb.model_prompts("BAAI/bge-m3") == (None, None)
 
 
 def test_gemini_chat_model_is_created_with_key():

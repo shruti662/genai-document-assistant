@@ -19,8 +19,9 @@ from pathlib import Path
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.rag.retriever import RetrievedChunk, retrieve
+from app.rag.retriever import RetrievedChunk, SearchMode, retrieve
 from app.rag.vector_store import DocumentIndex
+from app.search.rerank import Reranker
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 NOT_FOUND = "I could not find this in the documents."
@@ -96,10 +97,21 @@ def answer_question(
     doc_ids: list[str] | None = None,
     history: list[dict] | None = None,
     use_mmr: bool = False,
+    mode: SearchMode = "vector",
+    reranker: Reranker | None = None,
+    candidates: int = 20,
 ) -> AnswerResult:
     search_query = rewrite_question(llm, question, history) if history else question
     chunks = retrieve(
-        index, search_query, k=k, min_similarity=min_similarity, doc_ids=doc_ids, use_mmr=use_mmr
+        index,
+        search_query,
+        k=k,
+        min_similarity=min_similarity,
+        doc_ids=doc_ids,
+        use_mmr=use_mmr,
+        mode=mode,
+        reranker=reranker,
+        candidates=candidates,
     )
     if not chunks:
         return AnswerResult(question, NOT_FOUND, False, [], search_query=search_query)
