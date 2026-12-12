@@ -27,7 +27,7 @@ from pathlib import Path
 
 from app.config import Settings, get_settings
 from app.indexing import collect_files, ingest_file, open_index
-from app.rag.chain import answer_question, format_context, load_prompt
+from app.rag.chain import answer_question, format_context, load_prompt, message_text
 from app.rag.llm import get_chat_model
 from app.rag.retriever import retrieve
 from evaluation import metrics as m
@@ -61,7 +61,7 @@ def judge_grounding(llm, question: str, answer: str, chunks) -> dict:
     prompt = load_prompt("judge_grounding.md").format(
         context=format_context(chunks) or "(no passages)", question=question, answer=answer
     )
-    return m.parse_judge(str(llm.invoke(prompt).content))
+    return m.parse_judge(message_text(llm.invoke(prompt)))
 
 
 def run(

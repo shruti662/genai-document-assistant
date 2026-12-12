@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     chat_temperature: float | None = None  # None = model default (some models only allow default)
 
     DEFAULT_CHAT_MODELS: ClassVar[dict[str, str]] = {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "gemini-3.5-flash-lite",
         "openai": "gpt-6-luna",
     }
     DEFAULT_EMBEDDING_MODELS: ClassVar[dict[str, str]] = {

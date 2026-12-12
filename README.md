@@ -130,12 +130,14 @@ By default the project costs nothing to run:
 | Part | Default | Cost |
 |---|---|---|
 | Embeddings | `BAAI/bge-small-en-v1.5`, runs locally via sentence-transformers | Free, no limits, works offline after a ~130 MB download on first use |
-| Answers | Google Gemini `gemini-2.5-flash` via the free tier | Free within Google's daily and per-minute limits |
+| Answers | Google Gemini `gemini-3.5-flash-lite` via the free tier | Free within Google's daily and per-minute limits |
 | Vector store | Qdrant in embedded mode (local files) | Free |
 
 Get the Gemini key: open [Google AI Studio](https://aistudio.google.com/apikey), sign in with a Google account, click **Create API key**, and paste it into `.env` as `GOOGLE_API_KEY`.
 
 > **Privacy note:** on the Gemini free tier, Google may use prompts and responses to improve its products. Use only public or sample documents, never confidential files. Embeddings run locally, so document text is only sent to Google for the passages used to answer a question.
+
+Google retires older models for new API keys from time to time. If `/query` returns an error saying a model is not found or no longer available, set `CHAT_MODEL` in `.env` to the model the error message suggests.
 
 To switch to OpenAI, set `LLM_PROVIDER=openai` and/or `EMBEDDING_PROVIDER=openai` and add `OPENAI_API_KEY`. Each embedding model keeps its own index folder, so re-ingest your documents after switching embeddings.
 

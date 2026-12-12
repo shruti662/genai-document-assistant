@@ -42,6 +42,26 @@ class AnswerResult:
     invalid_citations: list[int] = field(default_factory=list)
 
 
+def message_text(message) -> str:
+    """Return only the text of a chat model reply.
+
+    Most providers return a plain string, but some (e.g. newer Gemini models)
+    return a list of content blocks such as
+    [{"type": "text", "text": "..."}, {"type": "thinking", ...}] with extra
+    metadata. Only the "text" blocks belong in the answer.
+    """
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content.strip()
+    parts = []
+    for block in content or []:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block.get("text", ""))
+    return "".join(parts).strip()
+
+
 def format_context(chunks: list[RetrievedChunk]) -> str:
     return "\n\n".join(
         f"[{i}] ({c.label})\n{c.document.page_content}" for i, c in enumerate(chunks, start=1)
@@ -56,7 +76,7 @@ def rewrite_question(llm: BaseChatModel, question: str, history: list[dict]) -> 
     prompt = load_prompt("rewrite_question.md").format(
         history=format_history(history), question=question
     )
-    return str(llm.invoke([HumanMessage(prompt)]).content).strip() or question
+    return message_text(llm.invoke([HumanMessage(prompt)])) or question
 
 
 def extract_citations(answer: str, n_passages: int) -> tuple[list[int], list[int]]:
@@ -92,7 +112,7 @@ def answer_question(
             )
         ),
     ]
-    answer = str(llm.invoke(messages).content).strip()
+    answer = message_text(llm.invoke(messages))
     cited, invalid = extract_citations(answer, len(chunks))
     found = not answer.startswith(NOT_FOUND)
     return AnswerResult(
