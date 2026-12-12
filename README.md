@@ -233,7 +233,27 @@ Reports chunks indexed, hit rate@k, MRR, precision@k, citation accuracy, groundi
 python -m evaluation.benchmark_xlingual --no-rerank
 ```
 
-Compares Ctrl+F, BM25, vector, hybrid and hybrid + reranker on [XQuAD](https://github.com/google-deepmind/xquad) (the same 1190 questions in 11 languages, public data), reporting Recall@1, Recall@5 and MRR@10 per query language. Results will be added here from a full run. See [evaluation/README.md](evaluation/README.md#cross-lingual-search-benchmark) for details and caveats.
+Compares Ctrl+F, BM25, vector, hybrid and hybrid + reranker on [XQuAD](https://github.com/google-deepmind/xquad) (the same 1190 questions in 11 languages, public data), reporting Recall@1, Recall@5 and MRR@10 per query language. See [evaluation/README.md](evaluation/README.md#cross-lingual-search-benchmark) for details and caveats.
+
+#### Results
+
+240 English Wikipedia paragraphs, the same 200 questions (fixed sample) asked in six languages, `multilingual-e5-small`, no reranker, run on a MacBook Air. **Recall@1** = the right paragraph is ranked first.
+
+| Question language | Ctrl+F | Keyword (BM25) | Vector | Hybrid, equal weights |
+| --- | --- | --- | --- | --- |
+| English | 0.00 | 0.91 | 0.94 | 0.95 |
+| German | 0.00 | 0.39 | 0.84 | 0.66 |
+| Spanish | 0.00 | 0.22 | 0.91 | 0.65 |
+| Hindi | 0.00 | 0.10 | 0.81 | 0.81 |
+| Arabic | 0.00 | 0.07 | 0.71 | 0.71 |
+| Chinese | 0.00 | 0.12 | 0.72 | 0.74 |
+
+Recall@5 for vector search is 0.92 to 1.00 in every language. Search takes 5 to 8 ms per query.
+
+What the numbers show:
+- **Ctrl+F finds nothing** when you type a question, and keyword search collapses as soon as the question is in another language (0.91 in English, 0.10 in Hindi).
+- **The multilingual model closes most of that gap**: 0.71 to 0.94 in every language.
+- **Equal-weight hybrid search hurt German and Spanish** (0.84 to 0.66, 0.91 to 0.65). Those languages share names and some words with English, so BM25 pushed paragraphs that only share a name above the right answer. The fix weights the keyword ranking by **query-term coverage**: the share of the question's words that exist in the documents at all (about 0.96 for English questions, 0.25 for German, 0.02 for Hindi). Same-language queries keep the benefit of keywords, and other-language queries fall back to meaning. No language detection is needed. Results with this weighting will be added from the next run.
 
 ## How search works
 
