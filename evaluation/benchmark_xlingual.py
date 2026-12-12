@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import ssl
 import tempfile
 import time
 import urllib.request
@@ -55,7 +56,9 @@ CACHE_DIR = ROOT / "data" / "xquad"
 XQUAD_URL = "https://raw.githubusercontent.com/google-deepmind/xquad/master/xquad.{lang}.json"
 XQUAD_LANGUAGES = ["en", "ar", "de", "el", "es", "hi", "ro", "ru", "th", "tr", "vi", "zh"]
 DEFAULT_LANGUAGES = ["en", "de", "es", "hi", "ar", "zh"]
-METHODS = ["exact", "keyword", "vector", "hybrid", "hybrid+rerank"]
+METHODS = ["exact", "keyword", "vector", "hybrid-equal", "hybrid", "hybrid+rerank"]
+# hybrid-equal: BM25 and vector with equal RRF weights (the first version).
+# hybrid:       keyword weight from query-term coverage (the default, see app/rag/retriever.py).
 DOC_ID = "xquad"
 
 
@@ -74,8 +77,20 @@ def load_xquad(lang: str, cache_dir: Path = CACHE_DIR) -> dict:
     if not path.exists():
         cache_dir.mkdir(parents=True, exist_ok=True)
         print(f"Downloading XQuAD ({lang}) ...")
-        urllib.request.urlretrieve(XQUAD_URL.format(lang=lang), path)
+        with urllib.request.urlopen(XQUAD_URL.format(lang=lang), context=_ssl_context()) as r:
+            path.write_bytes(r.read())
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # python.org installers on macOS ship without CA certificates; certifi's bundle
+    # (installed with requests/httpx) avoids "CERTIFICATE_VERIFY_FAILED".
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 def build_dataset(raw: dict[str, dict], corpus_lang: str) -> Dataset:
@@ -160,8 +175,9 @@ def run_benchmark(
     rows = []
     for lang in languages:
         for method in methods:
-            mode = "hybrid" if method == "hybrid+rerank" else method
+            mode = "hybrid" if method.startswith("hybrid") else method
             use_reranker = reranker if method == "hybrid+rerank" else None
+            weight = 1.0 if method == "hybrid-equal" else None
             ranks, started = [], time.perf_counter()
             for qid in question_ids:
                 chunks = retrieve(
@@ -171,6 +187,7 @@ def run_benchmark(
                     mode=mode,
                     reranker=use_reranker,
                     candidates=candidates,
+                    keyword_weight=weight,
                 )
                 ranks.append(rank_of_gold(chunks, dataset.gold[qid]))
             elapsed = time.perf_counter() - started

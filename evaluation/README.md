@@ -64,7 +64,8 @@ python -m evaluation.benchmark_xlingual --corpus-lang de   # German paragraphs i
 | `exact` | Ctrl+F: the whole question as one literal phrase |
 | `keyword` | BM25 over words |
 | `vector` | Multilingual embeddings (`EMBEDDING_MODEL`) |
-| `hybrid` | BM25 + vector, merged with Reciprocal Rank Fusion |
+| `hybrid-equal` | BM25 + vector, merged with Reciprocal Rank Fusion, equal weights (first version) |
+| `hybrid` | Same, but the BM25 list is weighted by query-term coverage and ignored below 50% coverage (the default) |
 | `hybrid+rerank` | Hybrid, then the cross-encoder re-scores the top 20 |
 
 It reports Recall@1, Recall@5, MRR@10 and milliseconds per query per language, as Markdown and JSON in `evaluation/results/`. The data is downloaded on first use into `data/xquad/` and is not committed.

@@ -6,6 +6,19 @@ Search modes (SEARCH_MODE), all measurable with `evaluation/`:
 - vector   embedding similarity: meaning, synonyms and other languages
 - hybrid   keyword + vector, merged with Reciprocal Rank Fusion (app/search/fusion.py)
 
+Hybrid weighting (keyword_weight): with equal weights, BM25 hurts cross-lingual
+queries. A German question over English documents only matches names and
+numbers, so BM25 pushes paragraphs that merely share a name above the right
+answer (measured on XQuAD: German Recall@1 0.84 with vector alone, 0.66 with
+equal-weight hybrid). By default (keyword_weight=None) the keyword ranking is
+weighted by query-term coverage: the share of the query's words that exist in
+the index at all. If fewer than half of the words exist (MIN_KEYWORD_COVERAGE),
+the query is almost certainly in another language and the keyword ranking gets
+weight 0. A small weight is not enough: RRF scores of neighbouring ranks differ
+by tiny amounts, so even weight 0.25 let BM25 flip close calls (German Recall@1
+only went from 0.66 to 0.70). On XQuAD every English question has coverage of
+at least 0.6, so same-language queries are not affected.
+
 Optional second stage (RERANK): a multilingual cross-encoder re-scores the top
 candidates (app/search/rerank.py) and the best k are kept.
 
@@ -36,6 +49,7 @@ from app.search.rerank import Reranker
 
 SearchMode = Literal["exact", "keyword", "vector", "hybrid"]
 SEARCH_MODES: tuple[str, ...] = ("exact", "keyword", "vector", "hybrid")
+MIN_KEYWORD_COVERAGE = 0.5  # below this, hybrid search ignores the keyword ranking
 
 
 @dataclass
@@ -64,6 +78,7 @@ def retrieve(
     mode: SearchMode = "vector",
     reranker: Reranker | None = None,
     candidates: int = 20,
+    keyword_weight: float | None = None,
 ) -> list[RetrievedChunk]:
     if mode not in SEARCH_MODES:
         raise ValueError(f"Unknown search mode '{mode}'. Use one of {SEARCH_MODES}")
@@ -100,7 +115,9 @@ def retrieve(
         ranked_lists.append([h.chunk_id for h in hits])
 
     if mode == "hybrid":
-        ranking = reciprocal_rank_fusion(ranked_lists)
+        if keyword_weight is None:
+            keyword_weight = auto_keyword_weight(index.keyword_index().coverage(question))
+        ranking = reciprocal_rank_fusion(ranked_lists, weights=[1.0, keyword_weight])
         for chunk_id, rrf in ranking:
             found[chunk_id].score = round(rrf, 6)
         ordered = [found[cid] for cid, _ in ranking]
@@ -117,6 +134,11 @@ def retrieve(
         ordered = sorted(top, key=lambda c: c.rerank_score, reverse=True)
 
     return ordered[:k]
+
+
+def auto_keyword_weight(coverage: float) -> float:
+    """Keyword weight in hybrid search from query-term coverage (see module docstring)."""
+    return coverage if coverage >= MIN_KEYWORD_COVERAGE else 0.0
 
 
 def _vector_only(

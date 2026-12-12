@@ -163,6 +163,7 @@ def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
         mode=mode,
         reranker=services.reranker if use_rerank else None,
         candidates=s.rerank_candidates,
+        keyword_weight=s.hybrid_keyword_weight,
     )
     hits = [
         SearchHit(
@@ -201,6 +202,7 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
             mode=s.search_mode,
             reranker=services.reranker,
             candidates=s.rerank_candidates,
+            keyword_weight=s.hybrid_keyword_weight,
         )
     except Exception as e:  # provider errors: invalid key, retired model, quota exceeded
         raise HTTPException(

@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     use_mmr: bool = False  # diversify the top-k with maximal marginal relevance
     # exact (Ctrl+F) | keyword (BM25) | vector (embeddings) | hybrid (BM25 + vector, fused)
     search_mode: Literal["exact", "keyword", "vector", "hybrid"] = "hybrid"
+    # Weight of the keyword ranking in hybrid search. Empty = automatic: query-term
+    # coverage, or 0 when under half of the query's words occur in the documents.
+    hybrid_keyword_weight: float | None = Field(default=None, ge=0)
     rerank: bool = True  # re-score the top candidates with a multilingual cross-encoder
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     rerank_candidates: int = Field(default=20, gt=0)  # how many candidates the reranker sees

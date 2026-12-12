@@ -55,6 +55,19 @@ class BM25Index:
         n = len(self.ids)
         self.idf = {t: math.log(1 + (n - d + 0.5) / (d + 0.5)) for t, d in df.items()}
 
+    def coverage(self, query: str) -> float:
+        """Share of the query's distinct words that occur anywhere in the indexed text.
+
+        Close to 1 when the query is in the documents' language, close to 0 when
+        it is in another language (e.g. a Hindi question over English
+        documents), because then almost none of its words exist in the index.
+        Hybrid search uses it as the weight of the keyword ranking.
+        """
+        terms = set(tokenize(query))
+        if not terms:
+            return 0.0
+        return sum(t in self.idf for t in terms) / len(terms)
+
     def search(self, query: str, k: int = 10, allowed: set[str] | None = None) -> list[KeywordHit]:
         terms = list(dict.fromkeys(tokenize(query)))  # unique, keep order
         terms = [t for t in terms if t in self.idf]
