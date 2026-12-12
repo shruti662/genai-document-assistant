@@ -103,7 +103,11 @@ class PageHighlights(BaseModel):
     )
     height: float
     passage: list[HighlightBox] = Field(description="One box per line of the matched passage")
+    focus: list[HighlightBox] = Field(
+        description="Lines of the sentences that best match the query (strong highlight)"
+    )
     terms: list[HighlightBox] = Field(description="Boxes of query words found in the passage")
+    focus_text: list[str] = Field(description="The sentences that best match the query")
 
 
 class SearchHit(BaseModel):

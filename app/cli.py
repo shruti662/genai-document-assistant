@@ -86,20 +86,23 @@ def cmd_search(index, settings, args) -> int:
         print(f"\n[{rank}] {_source_label(chunk.document.metadata)}   {_scores(chunk)}")
         print(textwrap.indent(textwrap.shorten(chunk.document.page_content, 400), "    "))
         if args.preview:
-            saved = _save_preview(settings, chunk, rank, Path(args.preview))
+            saved = _save_preview(index, settings, chunk, rank, args.query, Path(args.preview))
             if saved:
                 print(f"    preview: {saved}")
     return 0
 
 
-def _save_preview(settings, chunk, rank: int, out_dir: Path) -> Path | None:
-    from app.highlight import find_highlights, render_page
+def _save_preview(index, settings, chunk, rank: int, query: str, out_dir: Path) -> Path | None:
+    from app.highlight import embedding_scorer, find_highlights, render_page
 
     md = chunk.document.metadata
     path = original_file(settings, md["doc_id"])
     if md.get("page") is None or path is None or path.suffix != ".pdf":
         return None
-    h = find_highlights(path, md["page"], chunk.document.page_content, chunk.matched_terms)
+    scorer = embedding_scorer(index.embeddings)
+    h = find_highlights(
+        path, md["page"], chunk.document.page_content, chunk.matched_terms, query, scorer
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{rank:02d}-{Path(md['source']).stem}-p{md['page']}.png"
     target.write_bytes(render_page(path, h, md["page"]))

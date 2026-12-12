@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse
 from langchain_core.language_models import BaseChatModel
 
 from app.config import Settings, get_settings
-from app.highlight import find_highlights, render_page
+from app.highlight import embedding_scorer, find_highlights, render_page
 from app.indexing import delete_original, ingest_file, open_index, original_file
 from app.ingestion.loaders import SUPPORTED_EXTENSIONS
 from app.rag.chain import answer_question
@@ -180,6 +180,7 @@ def page_preview(
     services: ServicesDep,
     chunk_id: str | None = None,
     terms: Annotated[list[str] | None, Query()] = None,
+    query: str | None = None,
     scale: Annotated[float, Query(gt=0, le=4)] = 2.0,
 ) -> Response:
     """A PDF page as PNG, with a search hit's passage (and matched words) highlighted."""
@@ -190,7 +191,9 @@ def page_preview(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Chunk not found")
         text = services.index.chunks[chunk_id]["text"]
         try:
-            highlights = find_highlights(path, page, text, terms)
+            highlights = find_highlights(
+                path, page, text, terms, query, embedding_scorer(services.index.embeddings)
+            )
         except ValueError as e:
             raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
     try:
@@ -200,19 +203,28 @@ def page_preview(
     return Response(png, media_type="image/png")
 
 
-def _highlights_for(services: Services, chunk) -> tuple[PageHighlights | None, str | None]:
+def _highlights_for(
+    services: Services, chunk, query: str
+) -> tuple[PageHighlights | None, str | None]:
     md = chunk.document.metadata
     page, doc_id = md.get("page"), md["doc_id"]
     path = original_file(services.settings, doc_id)
     if page is None or path is None or path.suffix != ".pdf":
         return None, None
     try:
-        h = find_highlights(path, page, chunk.document.page_content, chunk.matched_terms)
+        h = find_highlights(
+            path,
+            page,
+            chunk.document.page_content,
+            chunk.matched_terms,
+            query,
+            embedding_scorer(services.index.embeddings),
+        )
     except Exception:  # a broken page must never break the search itself
         log.exception("Could not locate %s on page %s", md["chunk_id"], page)
         return None, None
-    query = urlencode({"chunk_id": md["chunk_id"], "terms": chunk.matched_terms}, doseq=True)
-    url = f"/documents/{doc_id}/pages/{page}/preview?{query}"
+    params = {"chunk_id": md["chunk_id"], "terms": chunk.matched_terms, "query": query}
+    url = f"/documents/{doc_id}/pages/{page}/preview?{urlencode(params, doseq=True)}"
     return PageHighlights(**h.to_dict()), url
 
 
@@ -237,7 +249,10 @@ def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
         candidates=s.rerank_candidates,
         keyword_weight=s.hybrid_keyword_weight,
     )
-    located = [_highlights_for(services, c) if request.highlight else (None, None) for c in chunks]
+    located = [
+        _highlights_for(services, c, request.query) if request.highlight else (None, None)
+        for c in chunks
+    ]
     hits = [
         SearchHit(
             rank=i,

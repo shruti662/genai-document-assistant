@@ -57,3 +57,35 @@ def test_missing_page_is_a_clear_error(pdf):
 def test_render_page_returns_png(pdf):
     png = render_page(pdf, find_highlights(pdf, 2, "Working from abroad", ["abroad"]), 2, scale=1)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_split_sentences_keeps_numbered_headings_together():
+    from app.highlight import split_sentences
+
+    text = "Title\n5. Working from abroad. Allowed for 20 days. Not outside the EU!\n6. Security."
+    assert split_sentences(text) == [
+        "Title", "5. Working from abroad. Allowed for 20 days.", "Not outside the EU!",
+        "6. Security.",
+    ]  # fmt: skip
+    assert split_sentences("第一句。第二句。") == ["第一句。", "第二句。"]
+
+
+def test_pick_focus_takes_the_best_and_close_runners_up():
+    from app.highlight import pick_focus
+
+    assert pick_focus([0.80, 0.90, 0.89, 0.70]) == [1, 2]
+    assert pick_focus([0.9, 0.9, 0.9, 0.9, 0.9]) == [0, 1, 2]  # at most MAX_FOCUS
+    assert pick_focus([]) == []
+
+
+def test_focus_narrows_a_whole_page_hit_to_the_answer(pdf):
+    from app.highlight import embedding_scorer
+    from tests.fakes import KeywordEmbeddings
+
+    page_text = " ".join(c.page_content for c in load_document(pdf) if c.metadata["page"] == 2)
+    h = find_highlights(
+        pdf, 2, page_text, query="work from abroad EU", scorer=embedding_scorer(KeywordEmbeddings())
+    )
+    assert h.focus and len(h.focus) < len(h.passage)
+    assert any("abroad" in s or "EU" in s for s in h.focus_text)
+    assert not any("Security" in s for s in h.focus_text)
