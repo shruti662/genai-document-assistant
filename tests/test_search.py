@@ -136,3 +136,26 @@ def test_chunk_texts_survive_reopening(index, tmp_path):
     reopened = DocumentIndex(KeywordEmbeddings(), "faiss", tmp_path)
     assert reopened.chunk_texts() == index.chunk_texts()
     assert retrieve(reopened, "MFA", k=1, mode="keyword")
+
+
+def test_coverage_is_high_for_the_documents_language_and_low_for_others():
+    index = BM25Index(TEXTS)
+    assert index.coverage("work from another EU country") == 1.0
+    assert index.coverage("Arbeiten im EU Ausland") == 0.25  # only "eu" exists in the index
+    assert index.coverage("दूसरे देश से काम") == 0.0
+    assert index.coverage("!!!") == 0.0
+
+
+def test_weighted_rrf_can_silence_a_list():
+    lists = [["v1", "v2"], ["k1", "v2"]]
+    assert reciprocal_rank_fusion(lists, weights=[1.0, 0.0])[0][0] == "v1"
+    equal = dict(reciprocal_rank_fusion(lists))
+    assert equal["k1"] == equal["v1"]  # rank 1 in one list each
+
+
+def test_hybrid_keyword_weight_zero_equals_vector_order(index):
+    query = "work from abroad EU"
+    vector = retrieve(index, query, k=5, mode="vector")
+    hybrid = retrieve(index, query, k=5, mode="hybrid", keyword_weight=0.0)
+    vector_ids = [c.document.metadata["chunk_id"] for c in vector]
+    assert [c.document.metadata["chunk_id"] for c in hybrid][: len(vector_ids)] == vector_ids

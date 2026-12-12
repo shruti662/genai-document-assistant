@@ -100,6 +100,7 @@ def answer_question(
     mode: SearchMode = "vector",
     reranker: Reranker | None = None,
     candidates: int = 20,
+    keyword_weight: float | None = None,
 ) -> AnswerResult:
     search_query = rewrite_question(llm, question, history) if history else question
     chunks = retrieve(
@@ -112,6 +113,7 @@ def answer_question(
         mode=mode,
         reranker=reranker,
         candidates=candidates,
+        keyword_weight=keyword_weight,
     )
     if not chunks:
         return AnswerResult(question, NOT_FOUND, False, [], search_query=search_query)

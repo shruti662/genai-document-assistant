@@ -74,6 +74,7 @@ def cmd_search(index, settings, args) -> int:
         mode=mode,
         reranker=reranker,
         candidates=settings.rerank_candidates,
+        keyword_weight=settings.hybrid_keyword_weight,
     )
     if not results:
         print("No results. Is the index empty?")

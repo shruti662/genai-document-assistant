@@ -84,6 +84,7 @@ def run(
         "mode": settings.search_mode,
         "reranker": reranker,
         "candidates": settings.rerank_candidates,
+        "keyword_weight": settings.hybrid_keyword_weight,
     }
     ingestion = [ingest_file(index, f, settings) for f in collect_files(docs)]
     doc_list = index.list_documents()
