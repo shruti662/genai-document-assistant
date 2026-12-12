@@ -75,6 +75,7 @@ flowchart LR
 - Cross-lingual search: query in one language, find passages in another (about 100 languages)
 - Four search modes to compare: `exact` (Ctrl+F), `keyword` (BM25), `vector` (meaning) and `hybrid` (both, fused), plus optional cross-encoder reranking
 - Language-independent keyword search, including scripts written without spaces (Chinese, Japanese, Thai)
+- Search hits are located on the PDF page: passage and matched words come back as boxes (for a viewer) and as a highlighted page preview
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
 - Grounded prompting: the model is instructed to answer only from retrieved context, and the API abstains without calling the LLM when no passage is relevant enough
@@ -94,6 +95,7 @@ flowchart LR
 | Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
+| PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
 | Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
 
@@ -108,6 +110,7 @@ genai-document-assistant/
 │   ├── config.py            # Settings loaded from environment variables
 │   ├── cli.py               # ingest / list / search / delete from the terminal
 │   ├── indexing.py          # load -> chunk -> embed -> store for one file
+│   ├── highlight.py         # locate hits on the PDF page, render highlighted previews
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   └── chunking.py      # Text splitting
@@ -184,6 +187,7 @@ python -m app.cli search "Can I work from abroad?"   # hybrid search + reranking
 python -m app.cli search "Arbeiten im Ausland"       # German query, English documents
 python -m app.cli search "abroad" --mode exact       # plain Ctrl+F, for comparison
 python -m app.cli search "MFA" --mode keyword --no-rerank
+python -m app.cli search "abroad" --preview previews  # save highlighted page images of PDF hits
 ```
 
 Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends; nothing else changes. Qdrant runs embedded by default, or against a server via `QDRANT_URL`.
@@ -215,7 +219,9 @@ Open the Swagger UI at `http://localhost:8000/docs`, then:
 | `POST` | `/documents` | Upload and index a PDF, DOCX, TXT or Markdown file |
 | `GET` | `/documents` | List indexed documents |
 | `DELETE` | `/documents/{document_id}` | Remove a document from the index |
-| `POST` | `/search` | Find passages in any language (`mode`: exact, keyword, vector, hybrid; `rerank`); no LLM call |
+| `POST` | `/search` | Find passages in any language (`mode`: exact, keyword, vector, hybrid; `rerank`); PDF hits include highlight boxes and a `preview_url`; no LLM call |
+| `GET` | `/documents/{document_id}/pages/{page}/preview` | The page as PNG, with a hit (`chunk_id`, `terms`) highlighted |
+| `GET` | `/documents/{document_id}/file` | Download the original file |
 | `POST` | `/query` | Ask a question (optional `document_ids`, `history`); returns answer and sources |
 | `GET` | `/health` | Health check and active configuration |
 
@@ -268,6 +274,10 @@ Plain Ctrl+F only finds the exact characters you type. It misses "vacation" when
 3. **Reciprocal Rank Fusion** ([app/search/fusion.py](app/search/fusion.py)). The two ranked lists are merged by rank rather than by raw score (BM25 and cosine scores are on different scales): `score = Σ 1 / (60 + rank)`. A passage ranked high by both methods wins.
 4. **Cross-encoder reranking** ([app/search/rerank.py](app/search/rerank.py)). The top 20 candidates are re-scored by `bge-reranker-v2-m3`, which reads the query and the passage *together*. That is more accurate than comparing two separate vectors, but too slow to run over every chunk, so it only sees the shortlist.
 
+**Showing the hit on the page** ([app/highlight.py](app/highlight.py)). For PDF hits, pdfplumber lists every word on the page with its bounding box. The hit's text is aligned to those words with `difflib.SequenceMatcher`, which tolerates small differences between the text extractors. The passage comes back as one box per line, and the query words that matched get their own boxes. `/search` returns the boxes in PDF points together with a `preview_url` that renders the page as PNG with the highlights:
+
+![Search hit highlighted on its PDF page](docs/images/highlight-example.png)
+
 In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search returns nothing, so `/query` answers "not found" instead of guessing.
 
 > **Tuning note:** e5 models give high cosine scores to almost everything (often 0.7 to 0.9), so `MIN_SIMILARITY` needs a higher value than with other models. Measure it with the evaluation script instead of guessing.
@@ -292,7 +302,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 
 - [x] Phase 1a: cross-lingual hybrid search (BM25 + multilingual embeddings + RRF + cross-encoder reranking), `/search` endpoint
 - [x] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
-- [ ] Phase 1c: highlight the matching words at their exact position on the PDF page
+- [x] Phase 1c: highlight the matching words at their exact position on the PDF page
 - [ ] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
 - [ ] Phase 3: translate English PDFs into other languages and download them with the layout kept
 - [ ] Phase 4: web UI with a PDF viewer and a free public demo

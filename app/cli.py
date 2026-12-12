@@ -4,6 +4,7 @@ python -m app.cli ingest data/samples           # load, chunk, embed, store
 python -m app.cli list                          # show indexed documents
 python -m app.cli search "remote work abroad"   # hybrid search (SEARCH_MODE) with sources
 python -m app.cli search "Urlaub" --mode vector --no-rerank
+python -m app.cli search "abroad" --preview previews   # PNGs of PDF hits, highlighted
 python -m app.cli delete <doc_id>
 """
 
@@ -12,9 +13,10 @@ from __future__ import annotations
 import argparse
 import sys
 import textwrap
+from pathlib import Path
 
 from app.config import get_settings
-from app.indexing import collect_files, ingest_file, open_index
+from app.indexing import collect_files, delete_original, ingest_file, open_index, original_file
 from app.ingestion.loaders import UnsupportedFileTypeError
 from app.rag.embeddings import MissingAPIKeyError
 from app.rag.retriever import SEARCH_MODES, retrieve
@@ -83,11 +85,31 @@ def cmd_search(index, settings, args) -> int:
     for rank, chunk in enumerate(results, start=1):
         print(f"\n[{rank}] {_source_label(chunk.document.metadata)}   {_scores(chunk)}")
         print(textwrap.indent(textwrap.shorten(chunk.document.page_content, 400), "    "))
+        if args.preview:
+            saved = _save_preview(settings, chunk, rank, Path(args.preview))
+            if saved:
+                print(f"    preview: {saved}")
     return 0
+
+
+def _save_preview(settings, chunk, rank: int, out_dir: Path) -> Path | None:
+    from app.highlight import find_highlights, render_page
+
+    md = chunk.document.metadata
+    path = original_file(settings, md["doc_id"])
+    if md.get("page") is None or path is None or path.suffix != ".pdf":
+        return None
+    h = find_highlights(path, md["page"], chunk.document.page_content, chunk.matched_terms)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f"{rank:02d}-{Path(md['source']).stem}-p{md['page']}.png"
+    target.write_bytes(render_page(path, h, md["page"]))
+    return target
 
 
 def cmd_delete(index, settings, args) -> int:
     ok = index.delete_document(args.doc_id)
+    if ok:
+        delete_original(settings, args.doc_id)
     print("Deleted." if ok else f"No document with id {args.doc_id}.")
     return 0 if ok else 1
 
@@ -107,6 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("query")
     p.add_argument("--mode", choices=SEARCH_MODES, help="default: SEARCH_MODE setting")
     p.add_argument("--no-rerank", action="store_true", help="skip the cross-encoder reranker")
+    p.add_argument("--preview", metavar="DIR", help="save highlighted PNGs of PDF hits here")
     p.add_argument("-k", type=int, default=None, help="number of chunks (default: TOP_K)")
     p.add_argument("--doc", action="append", help="restrict to a doc_id (repeatable)")
     p.set_defaults(func=cmd_search)

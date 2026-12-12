@@ -147,3 +147,22 @@ def test_search_endpoint_returns_ranked_hits_with_scores(client, samples_dir):
 def test_search_with_disabled_reranker_is_a_clear_error(client):
     r = client.post("/search", json={"query": "anything", "rerank": True})
     assert r.status_code == 400 and "RERANK" in r.json()["detail"]
+
+
+def test_search_hits_in_pdfs_come_with_highlights_and_a_preview(client, samples_dir):
+    doc_id = upload(client, samples_dir / "remote_work_policy.pdf").json()["document_id"]
+    upload(client, samples_dir / "it_security_guidelines.md")
+    r = client.post("/search", json={"query": "work from abroad EU", "top_k": 20, "rerank": False})
+    hits = r.json()["hits"]
+    pdf_hit = next(h for h in hits if h["filename"] == "remote_work_policy.pdf")
+    md_hit = next(h for h in hits if h["filename"] == "it_security_guidelines.md")
+    assert pdf_hit["highlights"]["passage"] and pdf_hit["highlights"]["width"] > 0
+    assert md_hit["highlights"] is None and md_hit["preview_url"] is None
+
+    preview = client.get(pdf_hit["preview_url"])
+    assert preview.status_code == 200 and preview.headers["content-type"] == "image/png"
+    assert client.get(f"/documents/{doc_id}/file").content[:4] == b"%PDF"
+    assert client.get(f"/documents/{doc_id}/pages/99/preview").status_code == 404
+
+    client.delete(f"/documents/{doc_id}")
+    assert client.get(f"/documents/{doc_id}/file").status_code == 404

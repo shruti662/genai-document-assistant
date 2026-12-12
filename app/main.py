@@ -5,17 +5,21 @@ Run:  uvicorn app.main:app --reload     then open http://localhost:8000/docs
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from langchain_core.language_models import BaseChatModel
 
 from app.config import Settings, get_settings
-from app.indexing import ingest_file, open_index
+from app.highlight import find_highlights, render_page
+from app.indexing import delete_original, ingest_file, open_index, original_file
 from app.ingestion.loaders import SUPPORTED_EXTENSIONS
 from app.rag.chain import answer_question
 from app.rag.embeddings import MissingAPIKeyError
@@ -25,6 +29,7 @@ from app.rag.vector_store import DocumentIndex
 from app.schemas import (
     DocumentInfo,
     DocumentUploadResponse,
+    PageHighlights,
     QueryRequest,
     QueryResponse,
     SearchHit,
@@ -35,6 +40,7 @@ from app.schemas import (
 from app.search.rerank import Reranker, get_reranker
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+log = logging.getLogger(__name__)
 
 app = FastAPI(
     title="GenAI Document Assistant",
@@ -43,7 +49,7 @@ app = FastAPI(
         "DOCX, TXT or Markdown files, search them in any language (keyword + meaning, "
         "reranked), and ask questions to get answers that cite file and page."
     ),
-    version="0.3.0",
+    version="0.4.0",
 )
 
 
@@ -142,6 +148,72 @@ def list_documents(services: ServicesDep) -> list[DocumentInfo]:
 def delete_document(document_id: str, services: ServicesDep) -> None:
     if not services.index.delete_document(document_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    delete_original(services.settings, document_id)
+
+
+def _stored_pdf(services: Services, document_id: str):
+    path = original_file(services.settings, document_id)
+    if path is None or path.suffix != ".pdf":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No stored PDF for this document")
+    return path
+
+
+@app.get("/documents/{document_id}/file", tags=["documents"])
+def download_document(document_id: str, services: ServicesDep) -> FileResponse:
+    """The original uploaded file."""
+    path = original_file(services.settings, document_id)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found (uploaded before 0.4?)")
+    name = services.index.manifest.get(document_id, {}).get("source", path.name)
+    return FileResponse(path, filename=name)
+
+
+@app.get(
+    "/documents/{document_id}/pages/{page}/preview",
+    tags=["documents"],
+    responses={200: {"content": {"image/png": {}}}},
+    response_class=Response,
+)
+def page_preview(
+    document_id: str,
+    page: int,
+    services: ServicesDep,
+    chunk_id: str | None = None,
+    terms: Annotated[list[str] | None, Query()] = None,
+    scale: Annotated[float, Query(gt=0, le=4)] = 2.0,
+) -> Response:
+    """A PDF page as PNG, with a search hit's passage (and matched words) highlighted."""
+    path = _stored_pdf(services, document_id)
+    highlights = None
+    if chunk_id:
+        if chunk_id not in services.index.chunks:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chunk not found")
+        text = services.index.chunks[chunk_id]["text"]
+        try:
+            highlights = find_highlights(path, page, text, terms)
+        except ValueError as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    try:
+        png = render_page(path, highlights, page, scale=scale)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    return Response(png, media_type="image/png")
+
+
+def _highlights_for(services: Services, chunk) -> tuple[PageHighlights | None, str | None]:
+    md = chunk.document.metadata
+    page, doc_id = md.get("page"), md["doc_id"]
+    path = original_file(services.settings, doc_id)
+    if page is None or path is None or path.suffix != ".pdf":
+        return None, None
+    try:
+        h = find_highlights(path, page, chunk.document.page_content, chunk.matched_terms)
+    except Exception:  # a broken page must never break the search itself
+        log.exception("Could not locate %s on page %s", md["chunk_id"], page)
+        return None, None
+    query = urlencode({"chunk_id": md["chunk_id"], "terms": chunk.matched_terms}, doseq=True)
+    url = f"/documents/{doc_id}/pages/{page}/preview?{query}"
+    return PageHighlights(**h.to_dict()), url
 
 
 @app.post("/search", response_model=SearchResponse, tags=["search"])
@@ -165,6 +237,7 @@ def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
         candidates=s.rerank_candidates,
         keyword_weight=s.hybrid_keyword_weight,
     )
+    located = [_highlights_for(services, c) if request.highlight else (None, None) for c in chunks]
     hits = [
         SearchHit(
             rank=i,
@@ -178,6 +251,8 @@ def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
             rerank_score=c.rerank_score,
             matched_terms=c.matched_terms,
             text=c.document.page_content,
+            highlights=located[i - 1][0],
+            preview_url=located[i - 1][1],
         )
         for i, c in enumerate(chunks, start=1)
     ]
