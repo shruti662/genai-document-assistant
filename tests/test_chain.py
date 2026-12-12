@@ -2,7 +2,13 @@ import pytest
 
 from app.ingestion.chunking import split_documents
 from app.ingestion.loaders import load_directory
-from app.rag.chain import NOT_FOUND, answer_question, extract_citations, format_context
+from app.rag.chain import (
+    NOT_FOUND,
+    answer_question,
+    extract_citations,
+    format_context,
+    message_text,
+)
 from app.rag.retriever import retrieve
 from app.rag.vector_store import DocumentIndex
 from tests.fakes import KeywordEmbeddings, RecordingChatModel
@@ -78,3 +84,31 @@ def test_document_filter_limits_sources(index):
         "FAISS ChromaDB index", index, llm, doc_ids=[notes_id], min_similarity=0.0
     )
     assert {c.document.metadata["doc_id"] for c in result.chunks} == {notes_id}
+
+
+def test_message_text_keeps_only_text_blocks():
+    from langchain_core.messages import AIMessage
+
+    gemini_style = AIMessage(
+        content=[
+            {"type": "thinking", "thinking": "internal"},
+            {"type": "text", "text": "Python and C++ [3]", "extras": {"signature": "abc"}},
+            {"type": "text", "text": "[4]."},
+        ]
+    )
+    assert message_text(gemini_style) == "Python and C++ [3][4]."
+    assert message_text(AIMessage(content="  plain answer [1]  ")) == "plain answer [1]"
+
+
+def test_answer_from_content_blocks_is_clean_and_citations_are_found(index):
+    class BlockLLM:
+        def invoke(self, messages):
+            from langchain_core.messages import AIMessage
+
+            return AIMessage(
+                content=[{"type": "text", "text": "20 days [1].", "extras": {"signature": "x"}}]
+            )
+
+    result = answer_question("How long can I work from abroad in the EU?", index, BlockLLM())
+    assert result.answer == "20 days [1]."
+    assert result.cited == [1]
