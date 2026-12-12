@@ -78,12 +78,36 @@ class SearchRequest(BaseModel):
     min_similarity: float = Field(
         default=0.0, ge=-1, le=1, description="Drop vector hits below this cosine similarity"
     )
+    highlight: bool = Field(
+        default=True, description="Locate each PDF hit on its page (boxes in PDF points)"
+    )
 
     model_config = {
         "json_schema_extra": {
             "examples": [{"query": "Wie viele Tage darf ich im Ausland arbeiten?", "top_k": 5}]
         }
     }
+
+
+class HighlightBox(BaseModel):
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+
+
+class PageHighlights(BaseModel):
+    page: int
+    width: float = Field(
+        description="Page width in PDF points (scale boxes by render width / width)"
+    )
+    height: float
+    passage: list[HighlightBox] = Field(description="One box per line of the matched passage")
+    focus: list[HighlightBox] = Field(
+        description="Lines of the sentences that best match the query (strong highlight)"
+    )
+    terms: list[HighlightBox] = Field(description="Boxes of query words found in the passage")
+    focus_text: list[str] = Field(description="The sentences that best match the query")
 
 
 class SearchHit(BaseModel):
@@ -98,6 +122,12 @@ class SearchHit(BaseModel):
     rerank_score: float | None = Field(description="Cross-encoder relevance, if reranked")
     matched_terms: list[str] = Field(description="Query words found literally in the passage")
     text: str
+    highlights: PageHighlights | None = Field(
+        default=None, description="Where the passage is on the PDF page (PDF hits only)"
+    )
+    preview_url: str | None = Field(
+        default=None, description="PNG of the page with the passage highlighted (PDF hits only)"
+    )
 
 
 class SearchResponse(BaseModel):
