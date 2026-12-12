@@ -239,14 +239,14 @@ Compares Ctrl+F, BM25, vector, hybrid and hybrid + reranker on [XQuAD](https://g
 
 240 English Wikipedia paragraphs, the same 200 questions (fixed sample) asked in six languages, `multilingual-e5-small`, no reranker, run on a MacBook Air. **Recall@1** = the right paragraph is ranked first.
 
-| Question language | Ctrl+F | Keyword (BM25) | Vector | Hybrid v1: equal weights | Hybrid v2: coverage-weighted |
-| --- | --- | --- | --- | --- | --- |
-| English | 0.00 | 0.91 | 0.94 | 0.95 | 0.95 |
-| German | 0.00 | 0.39 | 0.84 | 0.66 | 0.70 |
-| Spanish | 0.00 | 0.22 | 0.91 | 0.65 | 0.66 |
-| Hindi | 0.00 | 0.10 | 0.81 | 0.81 | 0.82 |
-| Arabic | 0.00 | 0.07 | 0.71 | 0.71 | 0.71 |
-| Chinese | 0.00 | 0.12 | 0.72 | 0.74 | 0.74 |
+| Question language | Ctrl+F | Keyword (BM25) | Vector | Hybrid v1: equal weights | Hybrid v2: coverage-weighted | **Hybrid v3 (default)** |
+| --- | --- | --- | --- | --- | --- | --- |
+| English | 0.00 | 0.91 | 0.94 | 0.95 | 0.95 | **0.95** |
+| German | 0.00 | 0.39 | 0.84 | 0.66 | 0.70 | **0.84** |
+| Spanish | 0.00 | 0.22 | 0.91 | 0.65 | 0.66 | **0.88** |
+| Hindi | 0.00 | 0.10 | 0.81 | 0.81 | 0.82 | **0.81** |
+| Arabic | 0.00 | 0.07 | 0.71 | 0.71 | 0.71 | **0.71** |
+| Chinese | 0.00 | 0.12 | 0.72 | 0.74 | 0.74 | **0.72** |
 
 Recall@5 for vector search is 0.92 to 1.00 in every language. Search takes 5 to 8 ms per query.
 
@@ -255,7 +255,9 @@ What the numbers show:
 - **The multilingual model closes most of that gap**: 0.71 to 0.94 in every language.
 - **Equal-weight hybrid search (v1) hurt German and Spanish** (0.84 to 0.66, 0.91 to 0.65). Those languages share names and some words with English, so BM25 pushed paragraphs that only share a name above the right answer.
 - **v2 weighted the keyword ranking by query-term coverage**: the share of the question's words that exist in the documents at all (about 0.96 for English questions, 0.25 for German, 0.02 for Hindi). It only helped a little (German 0.70). In Reciprocal Rank Fusion, neighbouring ranks differ by tiny amounts (1/61 vs 1/62), so even a weight of 0.25 lets BM25 flip close calls.
-- **v3 (current default)** ignores the keyword ranking when fewer than half of the question's words occur in the documents. A question like that is almost certainly in another language. Every English XQuAD question has coverage of at least 0.6, so English keeps the keyword boost. No language detection is needed. The threshold was chosen from the coverage distribution alone, without looking at which answers were right, but it is evaluated on the same benchmark. Results will be added from the next run.
+- **v3 (current default)** ignores the keyword ranking when fewer than half of the question's words occur in the documents. A question like that is almost certainly in another language. Every English XQuAD question has coverage of at least 0.6, so English keeps the keyword boost. No language detection is needed.
+- **Result:** v3 fixes German (0.66 back to 0.84, equal to vector) and most of Spanish (0.65 to 0.88, vector 0.91). It keeps the small English gain (0.95 vs 0.94) and matches vector for Hindi, Arabic and Chinese. On this benchmark, hybrid is now never clearly worse than vector. Its advantage on cross-language questions is zero, which is expected: keywords can't match across languages. Keywords help most with names, codes and exact numbers in same-language search.
+- **Caveats:** a difference of 0.03 is 6 of 200 questions, close to noise. The 50% threshold was chosen from the coverage distribution without looking at which answers were right, but it is evaluated on the same benchmark, so a held-out check would be the next step.
 
 ## How search works
 
@@ -289,7 +291,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 **Multilingual document toolkit (in progress)**
 
 - [x] Phase 1a: cross-lingual hybrid search (BM25 + multilingual embeddings + RRF + cross-encoder reranking), `/search` endpoint
-- [ ] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
+- [x] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
 - [ ] Phase 1c: highlight the matching words at their exact position on the PDF page
 - [ ] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
 - [ ] Phase 3: translate English PDFs into other languages and download them with the layout kept
