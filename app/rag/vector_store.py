@@ -11,9 +11,13 @@ between backends is a single setting (`VECTOR_STORE`).
   filtering, horizontal scaling and a server mode. Here it runs embedded
   (local files) by default, or against a server when QDRANT_URL is set.
 
-Next to the vectors we keep a small JSON manifest (one entry per document:
-name, type, pages, chunk ids). It lets us list and delete documents the same
-way for both backends and skip files that are already indexed.
+Next to the vectors we keep two small JSON files:
+- manifest.json  one entry per document (name, type, pages, chunk ids). It lets
+                 us list and delete documents the same way for every backend and
+                 skip files that are already indexed.
+- chunks.json    the text and metadata of every chunk, which keyword search
+                 (BM25 and exact Ctrl+F matching, see app/search/) needs because
+                 it works on words, not vectors.
 """
 
 from __future__ import annotations
@@ -55,6 +59,13 @@ class DocumentIndex:
         self.manifest: dict[str, dict] = (
             json.loads(self._manifest_path.read_text()) if self._manifest_path.exists() else {}
         )
+        self._chunks_path = self.path / "chunks.json"
+        self.chunks: dict[str, dict] = (
+            json.loads(self._chunks_path.read_text(encoding="utf-8"))
+            if self._chunks_path.exists()
+            else {}
+        )
+        self._keyword_index = None  # built lazily, reset whenever chunks change
         self._store: VectorStore | None = self._open_store()
 
     # ------------------------------------------------------------------ setup
@@ -124,6 +135,8 @@ class DocumentIndex:
         if self.backend == "faiss" and self._store is not None:
             self._store.save_local(str(self.path / "faiss"))
         self._manifest_path.write_text(json.dumps(self.manifest, indent=2))
+        self._chunks_path.write_text(json.dumps(self.chunks, ensure_ascii=False), encoding="utf-8")
+        self._keyword_index = None
 
     # ---------------------------------------------------------------- writing
     def add_chunks(self, chunks: list[Document]) -> dict[str, int]:
@@ -162,6 +175,7 @@ class DocumentIndex:
                 },
             )
             entry["chunk_ids"].append(md["chunk_id"])
+            self.chunks[md["chunk_id"]] = {"text": chunk.page_content, "metadata": dict(md)}
             if md.get("page") is not None and md["page"] not in entry["pages"]:
                 entry["pages"].append(md["page"])
             added[md["doc_id"]] = added.get(md["doc_id"], 0) + 1
@@ -174,6 +188,8 @@ class DocumentIndex:
             return False
         if self._store is not None:
             self._store.delete(ids=self._store_ids(entry["chunk_ids"]))
+        for chunk_id in entry["chunk_ids"]:
+            self.chunks.pop(chunk_id, None)
         del self.manifest[doc_id]
         self._save()
         return True
@@ -190,6 +206,31 @@ class DocumentIndex:
             }
             for doc_id, e in self.manifest.items()
         ]
+
+    def chunk_texts(self, doc_ids: list[str] | None = None) -> dict[str, str]:
+        """chunk_id -> text, optionally only for some documents."""
+        allowed = self.chunk_ids_for(doc_ids)
+        return {
+            cid: c["text"] for cid, c in self.chunks.items() if allowed is None or cid in allowed
+        }
+
+    def chunk_ids_for(self, doc_ids: list[str] | None) -> set[str] | None:
+        """The chunk ids of the given documents, or None for "all documents"."""
+        if not doc_ids:
+            return None
+        return {cid for d in doc_ids for cid in self.manifest.get(d, {}).get("chunk_ids", [])}
+
+    def get_chunk(self, chunk_id: str) -> Document:
+        c = self.chunks[chunk_id]
+        return _restore_metadata(Document(page_content=c["text"], metadata=dict(c["metadata"])))
+
+    def keyword_index(self):
+        """BM25 index over all chunks, built on first use and cached until chunks change."""
+        if self._keyword_index is None:
+            from app.search.keyword import BM25Index
+
+            self._keyword_index = BM25Index(self.chunk_texts())
+        return self._keyword_index
 
     def search(
         self, query: str, k: int = 4, doc_ids: list[str] | None = None
