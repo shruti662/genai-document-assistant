@@ -58,7 +58,7 @@ XQUAD_LANGUAGES = ["en", "ar", "de", "el", "es", "hi", "ro", "ru", "th", "tr", "
 DEFAULT_LANGUAGES = ["en", "de", "es", "hi", "ar", "zh"]
 METHODS = ["exact", "keyword", "vector", "hybrid-equal", "hybrid", "hybrid+rerank"]
 # hybrid-equal: BM25 and vector with equal RRF weights (the first version).
-# hybrid:       keyword weight = query-term coverage (the default, see app/rag/retriever.py).
+# hybrid:       keyword weight from query-term coverage (the default, see app/rag/retriever.py).
 DOC_ID = "xquad"
 
 

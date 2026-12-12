@@ -159,3 +159,11 @@ def test_hybrid_keyword_weight_zero_equals_vector_order(index):
     hybrid = retrieve(index, query, k=5, mode="hybrid", keyword_weight=0.0)
     vector_ids = [c.document.metadata["chunk_id"] for c in vector]
     assert [c.document.metadata["chunk_id"] for c in hybrid][: len(vector_ids)] == vector_ids
+
+
+def test_auto_keyword_weight_ignores_other_language_queries():
+    from app.rag.retriever import auto_keyword_weight
+
+    assert auto_keyword_weight(0.96) == 0.96
+    assert auto_keyword_weight(0.5) == 0.5
+    assert auto_keyword_weight(0.25) == 0.0
