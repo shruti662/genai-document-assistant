@@ -13,6 +13,7 @@ class DocumentUploadResponse(BaseModel):
     status: Literal["indexed", "already indexed"]
     pages_processed: int = Field(description="Pages with extractable text (1 for TXT/MD/DOCX)")
     chunks_indexed: int = Field(description="New chunks stored (0 if already indexed)")
+    ocr_pages: int = Field(default=0, description="Scanned pages whose text was read with OCR")
 
 
 class DocumentInfo(BaseModel):

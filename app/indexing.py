@@ -11,6 +11,7 @@ from langchain_core.embeddings import Embeddings
 from app.config import Settings
 from app.ingestion.chunking import split_documents
 from app.ingestion.loaders import SUPPORTED_EXTENSIONS, load_document
+from app.ingestion.ocr import OcrConfig, ocr_sidecar, save_words
 from app.rag.embeddings import get_embeddings
 from app.rag.vector_store import DocumentIndex
 
@@ -27,14 +28,23 @@ def originals_dir(settings: Settings) -> Path:
 
 
 def original_file(settings: Settings, doc_id: str) -> Path | None:
-    matches = sorted(originals_dir(settings).glob(f"{doc_id}.*"))
+    matches = sorted(
+        p for p in originals_dir(settings).glob(f"{doc_id}.*") if not p.name.endswith(".ocr.json")
+    )
     return matches[0] if matches else None
 
 
 def delete_original(settings: Settings, doc_id: str) -> None:
     path = original_file(settings, doc_id)
     if path is not None:
+        ocr_sidecar(path).unlink(missing_ok=True)
         path.unlink(missing_ok=True)
+
+
+def ocr_config(settings: Settings, languages: str | None = None) -> OcrConfig | None:
+    if not settings.ocr_enabled:
+        return None
+    return OcrConfig(languages=languages or settings.ocr_languages, dpi=settings.ocr_dpi)
 
 
 def open_index(settings: Settings, embeddings: Embeddings | None = None) -> DocumentIndex:
@@ -59,12 +69,28 @@ def collect_files(paths: list[str | Path]) -> list[Path]:
 
 
 def ingest_file(
-    index: DocumentIndex, path: Path, settings: Settings, display_name: str | None = None
+    index: DocumentIndex,
+    path: Path,
+    settings: Settings,
+    display_name: str | None = None,
+    ocr_languages: str | None = None,
 ) -> dict:
     """Load, chunk and index one file. Returns a short report for the caller."""
-    pages = load_document(path, display_name=display_name)
+    ocr_words: dict[int, list[dict]] = {}
+    pages = load_document(
+        path,
+        display_name=display_name,
+        ocr=ocr_config(settings, ocr_languages),
+        ocr_words=ocr_words,
+    )
     if not pages:
-        return {"source": display_name or path.name, "status": "empty", "chunks": 0, "pages": 0}
+        return {
+            "source": display_name or path.name,
+            "status": "empty",
+            "chunks": 0,
+            "pages": 0,
+            "ocr_pages": 0,
+        }
     chunks = split_documents(pages, settings.chunk_size, settings.chunk_overlap)
     added = index.add_chunks(chunks)
     doc_id = pages[0].metadata["doc_id"]
@@ -72,10 +98,13 @@ def ingest_file(
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
+    if ocr_words:
+        save_words(ocr_sidecar(target), ocr_words)
     return {
         "source": pages[0].metadata["source"],
         "doc_id": doc_id,
         "status": "indexed" if added else "already indexed",
         "chunks": added.get(doc_id, 0),
         "pages": len(pages),  # pages with extractable text (1 for TXT/MD/DOCX)
+        "ocr_pages": sum(bool(p.metadata.get("ocr")) for p in pages),
     }

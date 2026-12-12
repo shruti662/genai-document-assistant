@@ -13,6 +13,8 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - name: Install Tesseract (OCR tests)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-deu
       - name: Install dependencies
         run: |
           # CPU-only PyTorch keeps the CI install small (the default Linux wheel bundles CUDA)

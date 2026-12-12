@@ -99,7 +99,14 @@ def health(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     status_code=status.HTTP_201_CREATED,
     tags=["documents"],
 )
-async def upload_document(file: UploadFile, services: ServicesDep) -> DocumentUploadResponse:
+async def upload_document(
+    file: UploadFile,
+    services: ServicesDep,
+    ocr_languages: Annotated[
+        str | None,
+        Query(description="Tesseract languages for scanned pages, e.g. eng+deu (default: setting)"),
+    ] = None,
+) -> DocumentUploadResponse:
     filename = Path(file.filename or "upload").name
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
@@ -114,12 +121,19 @@ async def upload_document(file: UploadFile, services: ServicesDep) -> DocumentUp
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / f"upload{suffix}"
         path.write_bytes(content)
-        report = ingest_file(services.index, path, services.settings, display_name=filename)
+        report = ingest_file(
+            services.index,
+            path,
+            services.settings,
+            display_name=filename,
+            ocr_languages=ocr_languages,
+        )
 
     if report["status"] == "empty":
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "No extractable text found. Scanned PDFs need OCR, which is not supported yet.",
+            "No extractable text found. For scanned PDFs, install Tesseract "
+            "(Mac: brew install tesseract tesseract-lang) and keep OCR_ENABLED=true.",
         )
     return DocumentUploadResponse(
         document_id=report["doc_id"],
@@ -127,6 +141,7 @@ async def upload_document(file: UploadFile, services: ServicesDep) -> DocumentUp
         status=report["status"],
         pages_processed=report["pages"],
         chunks_indexed=report["chunks"],
+        ocr_pages=report["ocr_pages"],
     )
 
 
