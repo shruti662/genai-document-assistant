@@ -8,11 +8,14 @@ Search your documents **in any language** and ask questions about them. Type a w
 ![Multilingual](https://img.shields.io/badge/search-~100%20languages-6f42c1)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)
+[![Live demo](https://img.shields.io/badge/live%20demo-online-2ea44f)](https://genai-document-assistant-fm1o.onrender.com)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
 ![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
 
 > **Status:** This repository is in active development. The sections below describe the design and the planned scope; the [roadmap](#roadmap) shows what is done and what is next.
+
+**Live demo:** [genai-document-assistant-fm1o.onrender.com](https://genai-document-assistant-fm1o.onrender.com). It runs on a free server, so the first visit after a quiet period takes about a minute to wake up, and uploaded files are deleted on restart. Please upload only public documents.
 
 ---
 
@@ -376,7 +379,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Phase 1c: highlight the matching words at their exact position on the PDF page
 - [x] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
 - [x] Phase 3: translate English PDFs into other languages and download them with the layout kept (Latin, Cyrillic, Greek and CJK scripts)
-- [ ] Phase 4: web UI with a PDF viewer and a free public demo
+- [x] Phase 4: web UI with a PDF viewer and a free public demo
 - [ ] Later: translation from any language to any language, right-to-left and Indic scripts, scanned pages, simple PDF editing
 
 ## Author
