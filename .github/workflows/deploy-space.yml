@@ -1,0 +1,42 @@
+name: Deploy demo to Hugging Face Spaces
+
+# Copies the repository to a Hugging Face Space (Docker, free CPU), which builds the Dockerfile.
+# Setup once: repository secret HF_TOKEN (a Hugging Face write token) and repository variable
+# HF_SPACE (e.g. your-username/genai-document-assistant). Without them this workflow does nothing.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+      - name: Push to the Space
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+        run: |
+          user="${HF_SPACE%%/*}"
+          git clone "https://${user}:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" space
+          rsync -a --delete --exclude .git --exclude .github --exclude docs --exclude data/scanned --exclude README.md ./ space/
+          # Spaces read their settings from the front matter of README.md
+          {
+            printf -- '---\ntitle: GenAI Document Assistant\nemoji: 📄\ncolorFrom: blue\ncolorTo: indigo\n'
+            printf -- 'sdk: docker\napp_port: 7860\npinned: false\nlicense: mit\n'
+            printf -- 'short_description: Search PDFs in any language and translate them\n---\n\n'
+            printf 'Source code and documentation: https://github.com/%s\n' "$GITHUB_REPOSITORY"
+          } > space/README.md
+          cd space
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          # binary files (sample PDFs) must go through Git LFS on Hugging Face
+          git lfs install --local
+          git lfs track "*.pdf" "*.png" "*.jpg"
+          git add -A
+          git commit -m "Deploy ${GITHUB_SHA::7}" || { echo "Nothing to deploy"; exit 0; }
+          git push
