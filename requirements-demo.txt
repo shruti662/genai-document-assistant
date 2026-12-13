@@ -1,0 +1,21 @@
+# Slim dependencies for the free public demo (512 MB servers such as Render's free tier).
+# Same app, but embeddings come from the Gemini API (EMBEDDING_PROVIDER=gemini), so PyTorch,
+# sentence-transformers and the local models are left out. Only FAISS is included as the
+# vector store. For local development use requirements.txt.
+fastapi
+uvicorn[standard]
+pydantic-settings
+python-multipart
+langchain
+langchain-google-genai
+langchain-community
+langchain-text-splitters
+faiss-cpu
+pypdf
+pdfplumber
+pypdfium2
+pytesseract
+reportlab
+fonttools
+docx2txt
+python-dotenv

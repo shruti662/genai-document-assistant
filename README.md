@@ -95,14 +95,14 @@ flowchart LR
 |---|---|
 | Language | Python 3.11 |
 | LLMs | Google Gemini, OpenAI API (switchable with `LLM_PROVIDER`) |
-| Embeddings | sentence-transformers with multilingual-e5 (local, free), OpenAI embeddings (switchable with `EMBEDDING_PROVIDER`) |
+| Embeddings | sentence-transformers with multilingual-e5 (local, free), Gemini or OpenAI embeddings APIs (switchable with `EMBEDDING_PROVIDER`) |
 | Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR), reportlab + fontTools + Noto Sans fonts (writing translated pages) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
 | Web app | React 19, TypeScript, Vite, pdf.js, Vitest |
-| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker, Hugging Face Spaces (free hosting) |
+| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker, Render (free hosting) |
 
 ## Project structure
 
@@ -152,7 +152,9 @@ genai-document-assistant/
 │       ├── api.ts           # Typed client for the API
 │       └── components/      # Library, SearchPanel, AskPanel, TranslatePanel, PdfViewer
 ├── Dockerfile               # Builds the web app and the API into one image
-├── .github/workflows/       # CI (lint, tests, web build) and deployment to Hugging Face Spaces
+├── Dockerfile.demo          # Slim image for the free 512 MB demo server
+├── render.yaml              # Render Blueprint for the public demo
+├── .github/workflows/ci.yml # Lint, tests and web build on every push
 ├── .env.example
 ├── requirements.txt
 └── README.md
@@ -240,12 +242,14 @@ Open `http://localhost:7860`. The image contains the web app, the API, Tesseract
 
 ### Deploy a free public demo
 
-[Hugging Face Spaces](https://huggingface.co/spaces) runs Docker apps for free on CPU (2 vCPU, 16 GB RAM; the Space sleeps after 48 hours without visitors). [.github/workflows/deploy-space.yml](.github/workflows/deploy-space.yml) copies this repository to a Space on every push to `main`:
+The demo runs on [Render](https://render.com)'s free tier (512 MB RAM, no credit card; it sleeps after 15 minutes without visitors and takes about a minute to wake up). The full image does not fit in 512 MB, because PyTorch and the local models alone need more. [Dockerfile.demo](Dockerfile.demo) therefore builds a slim image with [requirements-demo.txt](requirements-demo.txt): the same app, but embeddings come from the Gemini API (`EMBEDDING_PROVIDER=gemini`, `gemini-embedding-001`, free tier) and the reranker is off. Measured locally, the slim app peaks at about 220 MB while indexing, searching, translating and running OCR.
 
-1. Create a Space with the **Docker** SDK (blank template) and add `GOOGLE_API_KEY` as a secret in its settings.
-2. Create a Hugging Face access token with **write** permission.
-3. In this GitHub repository, go to Settings → Secrets and variables → Actions. Add the secret `HF_TOKEN` (the token) and the variable `HF_SPACE` (for example `your-name/genai-document-assistant`).
-4. Run the workflow under Actions → *Deploy demo to Hugging Face Spaces* → Run workflow. The Space then builds the image (about 10 minutes the first time).
+1. Sign in to Render with GitHub, open **New → Blueprint**, and pick this repository. Render reads [render.yaml](render.yaml).
+2. Paste your Gemini key when Render asks for `GOOGLE_API_KEY`, then click **Apply**.
+
+Render builds the image (about 10 minutes the first time) and deploys it again after every push to `main` once CI passes. The sample documents are indexed on first start.
+
+> Uploaded files on the demo are public and temporary: the free server has no persistent disk, so everything resets when it restarts.
 
 ### Run the API
 
@@ -363,7 +367,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [ ] Multi-document comparison mode (per-document retrieval)
 - [x] Web interface (React + TypeScript) with a PDF viewer
 - [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
-- [x] Docker image and deployment workflow (Hugging Face Spaces)
+- [x] Docker image and free deployment setup (Render)
 
 **Multilingual document toolkit (in progress)**
 
