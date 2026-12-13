@@ -77,7 +77,7 @@ export function TranslatePanel({ document, translation, onTranslated }: Props) {
         </>
       )}
       {error && <p className="error">{error}</p>}
-      {translation && (
+      {translation && !busy && (
         <div className="note">
           <p>
             Ready{seconds != null ? ` in ${seconds}s` : ""}. The translation is shown on the right.

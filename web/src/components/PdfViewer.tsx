@@ -28,7 +28,12 @@ export function PdfViewer({ url, title, page, onPageChange, highlights, toolbar 
     let cancelled = false;
     setDoc(null);
     setError(null);
-    const task = pdfjs.getDocument({ url });
+    const task = pdfjs.getDocument({
+      url,
+      cMapUrl: "/pdfjs/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/standard_fonts/",
+    });
     task.promise.then(
       (d) => !cancelled && setDoc(d),
       (e) => !cancelled && setError(String(e?.message ?? e)),

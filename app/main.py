@@ -46,6 +46,7 @@ from app.schemas import (
     Source,
 )
 from app.search.rerank import Reranker, get_reranker
+from app.translate.render import RENDER_VERSION
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 log = logging.getLogger(__name__)
@@ -379,7 +380,7 @@ def translate_document(
     """An indexed PDF translated into `target`, layout kept (cached after the first time)."""
     src = _stored_pdf(services, document_id)
     name = Path(services.index.manifest.get(document_id, {}).get("source", src.name)).stem
-    dst = translations_dir(services.settings) / f"{document_id}.{target}.pdf"
+    dst = translations_dir(services.settings) / f"{document_id}.{target}.v{RENDER_VERSION}.pdf"
     if not dst.exists():
         dst.parent.mkdir(parents=True, exist_ok=True)
         _translate(services, src, dst, target, source)
