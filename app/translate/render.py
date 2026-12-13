@@ -49,6 +49,7 @@ CJK_NOTO = {"zh": "NotoSansSC", "ja": "NotoSansJP", "ko": "NotoSansKR"}
 CJK_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/{folder}/{name}%5Bwght%5D.ttf"
 COMPLEX_SCRIPTS = {"ar", "fa", "ur", "he", "hi", "mr", "ne", "bn", "pa", "gu", "ta", "te",
                    "kn", "ml", "si", "th", "lo", "km", "my"}  # fmt: skip
+RENDER_VERSION = 2  # bump when output changes, so cached translations are redone
 MIN_SCALE = 0.6  # never shrink below 60% of the original font size
 LEADING = 1.22  # line height as a multiple of the font size
 
