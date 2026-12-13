@@ -21,6 +21,7 @@ from tests.fakes import KeywordEmbeddings
 def offline_fonts(monkeypatch):
     """No font downloads in tests: fall back to the built-in Helvetica."""
     monkeypatch.setattr(render, "_download_font", lambda name, font_dir: None)
+    monkeypatch.setattr(render, "_cjk_fonts", lambda name, font_dir: None)
 
 
 class FakeTranslator:
@@ -220,3 +221,18 @@ def test_one_line_blocks_grow_only_up_to_a_box_edge(tmp_path):
     c.save()
     inside, outside = extract_blocks(pdf)[0][0]
     assert inside.max_x1 < 190 < outside.max_x1
+
+
+def test_cjk_wrap_keeps_latin_words_and_punctuation_rules():
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+
+    from app.translate.render import wrap
+
+    pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
+    text = "規程：Northwind Analytics GmbH の従業員は週3日まで勤務できます。"
+    lines = wrap(text, "HeiseiKakuGo-W5", 10, 60, cjk=True)
+    assert "".join(lines).replace(" ", "") == text.replace(" ", "")
+    words = " ".join(lines).split()
+    assert {"Northwind", "Analytics", "GmbH"} <= set(words)  # never split inside a word
+    assert not any(line[0] in "。、：" for line in lines)  # no line starts with punctuation

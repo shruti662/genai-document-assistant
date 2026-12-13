@@ -46,7 +46,7 @@ ENV HOME=/home/app \
 ARG PRELOAD_MODELS=1
 RUN [ "$PRELOAD_MODELS" = "0" ] || python -c "from app.config import get_settings; from app.indexing import fonts_dir; \
 from app.rag.embeddings import get_embeddings; from app.translate.render import get_fonts; \
-s = get_settings(); get_embeddings(s).embed_query('warm up'); get_fonts('de', fonts_dir(s))"
+s = get_settings(); get_embeddings(s).embed_query('warm up'); [get_fonts(l, fonts_dir(s)) for l in ('de', 'zh', 'ja', 'ko')]"
 
 EXPOSE 7860
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

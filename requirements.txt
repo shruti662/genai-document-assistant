@@ -19,6 +19,7 @@ pdfplumber
 pypdfium2
 pytesseract
 reportlab
+fonttools
 docx2txt
 python-dotenv
 pytest

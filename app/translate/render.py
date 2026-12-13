@@ -17,7 +17,12 @@ For every page that has a text layer:
 
 Fonts: Noto Sans (SIL Open Font License, downloaded once from the Noto
 project) covers Latin, Cyrillic, Greek and Vietnamese; Chinese, Japanese and
-Korean use the standard CJK fonts that PDF viewers provide. Scripts that need
+Korean use Noto Sans SC / JP / KR (also OFL, from the Google Fonts repository).
+All fonts are embedded (as subsets), so the PDF looks the same in every viewer.
+The CJK fonts are variable fonts whose default weight is Thin, so a Regular
+(400) and a Bold (700) instance are cut from them once with fontTools and
+cached. If a download fails, the PDF standard CJK fonts are used instead; those
+are not embedded, and some viewers show them as blank. Scripts that need
 complex shaping (Arabic, Hebrew, Devanagari, Thai...) are not supported yet:
 reportlab draws glyphs one by one and can't join letters correctly.
 """
@@ -26,6 +31,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +45,8 @@ NOTO_URL = (
     "fonts/NotoSans/hinted/ttf/{name}.ttf"
 )
 CJK_FONTS = {"zh": "STSong-Light", "ja": "HeiseiKakuGo-W5", "ko": "HYGothic-Medium"}
+CJK_NOTO = {"zh": "NotoSansSC", "ja": "NotoSansJP", "ko": "NotoSansKR"}
+CJK_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/{folder}/{name}%5Bwght%5D.ttf"
 COMPLEX_SCRIPTS = {"ar", "fa", "ur", "he", "hi", "mr", "ne", "bn", "pa", "gu", "ta", "te",
                    "kn", "ml", "si", "th", "lo", "km", "my"}  # fmt: skip
 MIN_SCALE = 0.6  # never shrink below 60% of the original font size
@@ -79,6 +87,40 @@ def _download_font(name: str, font_dir: Path) -> Path | None:
         return None
 
 
+def _cjk_fonts(name: str, font_dir: Path) -> tuple[Path, Path] | None:
+    """Regular and Bold static fonts cut from the Noto Sans CJK variable font (cached)."""
+    regular, bold = font_dir / f"{name}-Regular.ttf", font_dir / f"{name}-Bold.ttf"
+    if regular.exists() and bold.exists():
+        return regular, bold
+    variable = font_dir / f"{name}-Variable.ttf"
+    try:
+        from fontTools.ttLib import TTFont as FontFile
+        from fontTools.varLib.instancer import instantiateVariableFont
+
+        font_dir.mkdir(parents=True, exist_ok=True)
+        if not variable.exists():
+            url = CJK_URL.format(folder=name.lower(), name=name)
+            log.info("Downloading %s (about 10-18 MB, once)", name)
+            with urllib.request.urlopen(url, timeout=120) as r:
+                variable.write_bytes(r.read())
+        for path, weight, style in ((regular, 400, "Regular"), (bold, 700, "Bold")):
+            if not path.exists():
+                font = instantiateVariableFont(FontFile(variable), {"wght": weight})
+                # the instances keep the variable font's names ("... Thin"); give each its own
+                # name, or PDF viewers treat Regular and Bold as one font
+                names = font["name"]
+                names.setName(style, 2, 3, 1, 0x409)
+                names.setName(f"{name} {style}", 4, 3, 1, 0x409)
+                names.setName(f"{name}-{style}", 6, 3, 1, 0x409)
+                font.save(path)
+        variable.unlink(missing_ok=True)
+        return regular, bold
+    except Exception as e:  # offline, or a broken download
+        log.warning("Could not prepare font %s: %s", name, e)
+        variable.unlink(missing_ok=True)
+        return None
+
+
 def get_fonts(target: str, font_dir: Path) -> Fonts:
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.cidfonts import UnicodeCIDFont
@@ -90,7 +132,13 @@ def get_fonts(target: str, font_dir: Path) -> Fonts:
             f"Translating into '{target}' is not supported yet: its script needs text shaping "
             "(joined letters), which the PDF writer used here can't do."
         )
-    if lang in CJK_FONTS:
+    if lang in CJK_NOTO:
+        name = CJK_NOTO[lang]
+        paths = _cjk_fonts(name, font_dir)
+        if paths:
+            pdfmetrics.registerFont(TTFont(name, str(paths[0])))
+            pdfmetrics.registerFont(TTFont(f"{name}-Bold", str(paths[1])))
+            return Fonts(name, f"{name}-Bold", cjk=True)
         name = CJK_FONTS[lang]
         pdfmetrics.registerFont(UnicodeCIDFont(name))
         return Fonts(name, name, cjk=True)
@@ -149,22 +197,42 @@ def remove_text(page, pdf) -> None:
 
 
 # ------------------------------------------------------------- drawing text
+# CJK text can break between any two characters, but not before closing punctuation
+# (kinsoku rule); runs of Latin letters and digits inside it stay whole.
+_CJK_TOKENS = re.compile(
+    r"[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+|\s+|."
+)
+_NO_LINE_START = set(
+    "、。，．・：；！？）」』】〉》〕ー～ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.:;!?)]%"
+)
+
+
+def _tokens(text: str, cjk: bool) -> list[str]:
+    if not cjk:
+        return text.split()
+    return _CJK_TOKENS.findall(text)
+
+
 def wrap(text: str, font: str, size: float, width: float, cjk: bool) -> list[str]:
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
-    pieces = list(text) if cjk else text.split()
     sep = "" if cjk else " "
     lines: list[str] = []
     current = ""
-    for piece in pieces:
+    for piece in _tokens(text, cjk):
+        if cjk and piece.isspace():
+            if current:
+                current += " "
+            continue
         candidate = f"{current}{sep}{piece}" if current else piece
-        if stringWidth(candidate, font, size) <= width or not current:
+        fits = stringWidth(candidate, font, size) <= width
+        if fits or not current or (cjk and piece[0] in _NO_LINE_START):
             current = candidate
         else:
-            lines.append(current)
+            lines.append(current.rstrip())
             current = piece
-    if current:
-        lines.append(current)
+    if current.strip():
+        lines.append(current.rstrip())
     return lines
 
 
