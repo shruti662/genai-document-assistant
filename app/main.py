@@ -72,9 +72,23 @@ class Services:
 @lru_cache
 def _build_services() -> Services:
     settings = get_settings()
-    return Services(
-        settings, open_index(settings), get_chat_model(settings), get_reranker(settings)
-    )
+    index = open_index(settings)
+    seed_index(index, settings)
+    return Services(settings, index, get_chat_model(settings), get_reranker(settings))
+
+
+def seed_index(index: DocumentIndex, settings: Settings) -> int:
+    """Index the files in SEED_DIR if the index is still empty (a fresh demo container)."""
+    folder = settings.seed_dir
+    if not folder or index.manifest or not Path(folder).is_dir():
+        return 0
+    files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in SUPPORTED_EXTENSIONS)
+    for path in files:
+        try:
+            ingest_file(index, path, settings)
+        except Exception:  # a broken sample must not stop the app
+            logging.getLogger(__name__).exception("Could not index %s", path)
+    return len(files)
 
 
 def get_services() -> Services:
@@ -418,3 +432,12 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
         sources=sources,
         model=s.chat_model_name,
     )
+
+
+# The web interface (web/, built with `npm run build`) is served from the same origin as the
+# API, so one container runs everything. Mounted last: API routes above take precedence.
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+if WEB_DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")

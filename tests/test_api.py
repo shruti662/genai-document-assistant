@@ -166,3 +166,12 @@ def test_search_hits_in_pdfs_come_with_highlights_and_a_preview(client, samples_
 
     client.delete(f"/documents/{doc_id}")
     assert client.get(f"/documents/{doc_id}/file").status_code == 404
+
+
+def test_seed_index_fills_an_empty_index_once(services, samples_dir):
+    from app.main import seed_index
+
+    settings = services.settings.model_copy(update={"seed_dir": samples_dir})
+    assert seed_index(services.index, settings) == 3
+    assert len(services.index.manifest) == 3
+    assert seed_index(services.index, settings) == 0  # not empty any more
