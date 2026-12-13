@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     vector_store: Literal["faiss", "chroma", "qdrant"] = "faiss"
     storage_dir: Path = Path("storage")
     qdrant_url: str | None = None  # e.g. http://localhost:6333; empty = embedded local mode
+    # Index these files when the index is empty (used by the public demo: data/samples)
+    seed_dir: Path | None = None
 
     @field_validator("chunk_overlap")
     @classmethod

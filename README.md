@@ -8,6 +8,7 @@ Search your documents **in any language** and ask questions about them. Type a w
 ![Multilingual](https://img.shields.io/badge/search-~100%20languages-6f42c1)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)
+![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
 ![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
 
@@ -25,7 +26,7 @@ Finding one answer in long PDFs, reports or internal documentation usually means
 
 Search works across languages: **hybrid search** combines keyword matching (BM25, like a smarter Ctrl+F) with a **multilingual embedding model**, and a **cross-encoder reranker** puts the best passages first. See [How search works](#how-search-works).
 
-The service is exposed through a **FastAPI** REST API, so it can be used on its own or integrated into other applications.
+The service is exposed through a **FastAPI** REST API and a **React + TypeScript web app** with a PDF viewer: search in any language, see the matching sentences highlighted on the page, ask questions with clickable sources, and translate a PDF and download it.
 
 ## Architecture
 
@@ -71,6 +72,7 @@ flowchart LR
 
 ## Features
 
+- Web app (React, TypeScript, pdf.js): drag-and-drop upload, search, answers with clickable sources, highlighted hits on the PDF page, translation preview and download
 - Upload and index PDF, TXT and DOCX documents
 - Cross-lingual search: query in one language, find passages in another (about 100 languages)
 - Four search modes to compare: `exact` (Ctrl+F), `keyword` (BM25), `vector` (meaning) and `hybrid` (both, fused), plus optional cross-encoder reranking
@@ -99,7 +101,8 @@ flowchart LR
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR), reportlab + Noto Sans fonts (writing translated pages) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
-| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
+| Web app | React 19, TypeScript, Vite, pdf.js, Vitest |
+| Tooling | Git, pytest, ruff, GitHub Actions CI, Docker, Hugging Face Spaces (free hosting) |
 
 ## Project structure
 
@@ -143,7 +146,13 @@ genai-document-assistant/
 ├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
 ├── data/scanned/            # A self-written, scanned German PDF for trying OCR
 ├── tests/                   # Unit and API tests (run offline)
-├── .github/workflows/ci.yml # Lint + tests on every push
+├── web/                     # React + TypeScript web app (Vite, pdf.js)
+│   └── src/
+│       ├── App.tsx          # Layout: documents | search, ask, translate | PDF viewer
+│       ├── api.ts           # Typed client for the API
+│       └── components/      # Library, SearchPanel, AskPanel, TranslatePanel, PdfViewer
+├── Dockerfile               # Builds the web app and the API into one image
+├── .github/workflows/       # CI (lint, tests, web build) and deployment to Hugging Face Spaces
 ├── .env.example
 ├── requirements.txt
 └── README.md
@@ -208,6 +217,35 @@ Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends;
 pytest          # runs offline: no API key needed, embeddings are faked in tests
 ruff check .
 ```
+
+### Run the web app
+
+The web app needs Node.js 20 or newer (`brew install node` on a Mac). Run the API and the web app in two terminals:
+
+```bash
+uvicorn app.main:app --reload            # terminal 1: the API on port 8000
+cd web && npm install && npm run dev     # terminal 2: the web app on http://localhost:5173
+```
+
+For a single server, build the web app once with `cd web && npm run build`. FastAPI then serves it at `http://localhost:8000`.
+
+### Run with Docker
+
+```bash
+docker build -t genai-document-assistant .
+docker run -p 7860:7860 -e GOOGLE_API_KEY=your-key genai-document-assistant
+```
+
+Open `http://localhost:7860`. The image contains the web app, the API, Tesseract and the embedding model. The sample documents are indexed on first start (`SEED_DIR`), and the reranker is off by default to keep it fast on small CPUs (`-e RERANK=true` turns it on).
+
+### Deploy a free public demo
+
+[Hugging Face Spaces](https://huggingface.co/spaces) runs Docker apps for free on CPU (2 vCPU, 16 GB RAM; the Space sleeps after 48 hours without visitors). [.github/workflows/deploy-space.yml](.github/workflows/deploy-space.yml) copies this repository to a Space on every push to `main`:
+
+1. Create a Space with the **Docker** SDK (blank template) and add `GOOGLE_API_KEY` as a secret in its settings.
+2. Create a Hugging Face access token with **write** permission.
+3. In this GitHub repository, go to Settings → Secrets and variables → Actions. Add the secret `HF_TOKEN` (the token) and the variable `HF_SPACE` (for example `your-name/genai-document-assistant`).
+4. Run the workflow under Actions → *Deploy demo to Hugging Face Spaces* → Run workflow. The Space then builds the image (about 10 minutes the first time).
 
 ### Run the API
 
@@ -323,9 +361,9 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Retrieval and answer quality evaluation script
 - [ ] Evaluation results on the sample set and a real PDF in this README
 - [ ] Multi-document comparison mode (per-document retrieval)
-- [ ] Simple web chat interface (React + TypeScript)
+- [x] Web interface (React + TypeScript) with a PDF viewer
 - [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
-- [ ] Docker setup and deployment
+- [x] Docker image and deployment workflow (Hugging Face Spaces)
 
 **Multilingual document toolkit (in progress)**
 
