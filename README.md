@@ -1,6 +1,6 @@
 # GenAI Document Assistant – Multilingual Document Search and RAG
 
-Search your documents **in any language** and ask questions about them. Type a word or a question in Hindi, German or English and find the matching passages in a PDF written in another language, ranked by meaning and not only by exact words. Answers are grounded in the source text and cite file and page.
+Search your documents **in any language**, see the answer highlighted on the PDF page, ask questions with cited sources, and **translate PDFs with their layout kept**. Type a word or a question in Hindi, German or English and find the matching passages in a PDF written in another language, ranked by meaning and not only by exact words. Scanned pages are read with OCR.
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -11,11 +11,7 @@ Search your documents **in any language** and ask questions about them. Type a w
 [![Live demo](https://img.shields.io/badge/live%20demo-online-2ea44f)](https://genai-document-assistant-fm1o.onrender.com)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
-![Status](https://img.shields.io/badge/status-in%20active%20development-orange)
-
-> **Status:** This repository is in active development. The sections below describe the design and the planned scope; the [roadmap](#roadmap) shows what is done and what is next.
-
-**Live demo:** [genai-document-assistant-fm1o.onrender.com](https://genai-document-assistant-fm1o.onrender.com). It runs on a free server, so the first visit after a quiet period takes about a minute to wake up, and uploaded files are deleted on restart. Please upload only public documents.
+**Live demo:** [genai-document-assistant-fm1o.onrender.com](https://genai-document-assistant-fm1o.onrender.com). It runs on a free server, so the first visit after a quiet period takes about a minute to wake up, and uploaded files are deleted on restart. Please upload only public documents. The [roadmap](#roadmap) lists what is built and what comes next.
 
 ---
 
@@ -372,7 +368,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
 - [x] Docker image and free deployment setup (Render)
 
-**Multilingual document toolkit (in progress)**
+**Multilingual document toolkit**
 
 - [x] Phase 1a: cross-lingual hybrid search (BM25 + multilingual embeddings + RRF + cross-encoder reranking), `/search` endpoint
 - [x] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
@@ -380,7 +376,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
 - [x] Phase 3: translate English PDFs into other languages and download them with the layout kept (Latin, Cyrillic, Greek and CJK scripts)
 - [x] Phase 4: web UI with a PDF viewer and a free public demo
-- [ ] Later: translation from any language to any language, right-to-left and Indic scripts, scanned pages, simple PDF editing
+- [ ] Next: translation from any language to any language, right-to-left and Indic scripts, scanned pages, simple PDF editing
 
 ## Author
 
