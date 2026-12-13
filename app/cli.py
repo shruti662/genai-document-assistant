@@ -5,6 +5,7 @@ python -m app.cli list                          # show indexed documents
 python -m app.cli search "remote work abroad"   # hybrid search (SEARCH_MODE) with sources
 python -m app.cli search "Urlaub" --mode vector --no-rerank
 python -m app.cli search "abroad" --preview previews   # PNGs of PDF hits, highlighted
+python -m app.cli translate data/samples/remote_work_policy.pdf --to de
 python -m app.cli delete <doc_id>
 """
 
@@ -139,15 +140,52 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", action="append", help="restrict to a doc_id (repeatable)")
     p.set_defaults(func=cmd_search)
 
+    p = sub.add_parser("translate", help="translate a PDF, keeping its layout")
+    p.add_argument("pdf")
+    p.add_argument("--to", required=True, help="target language code, e.g. de, fr, es, zh")
+    p.add_argument("--source", default="en", help="source language code (default: en)")
+    p.add_argument("-o", "--output", help="output file (default: translated/<name>.<to>.pdf)")
+
     p = sub.add_parser("delete", help="remove a document from the index")
     p.add_argument("doc_id")
     p.set_defaults(func=cmd_delete)
     return parser
 
 
-def main(argv: list[str] | None = None, embeddings=None) -> int:
+def cmd_translate(settings, args, translator=None) -> int:
+    from app.indexing import fonts_dir
+    from app.rag.llm import get_chat_model
+    from app.translate.pipeline import translate_pdf
+    from app.translate.render import UnsupportedLanguageError
+    from app.translate.translator import LLMTranslator
+
+    src = Path(args.pdf)
+    dst = Path(args.output or Path("translated") / f"{src.stem}.{args.to}.pdf")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        translator = translator or LLMTranslator(get_chat_model(settings))
+        report = translate_pdf(src, dst, args.to, translator, fonts_dir(settings), args.source)
+    except (MissingAPIKeyError, UnsupportedLanguageError, FileNotFoundError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+    print(
+        f"Translated {report.translated_pages}/{report.pages} pages, {report.blocks} text blocks "
+        f"into '{args.to}' in {report.seconds}s -> {dst}"
+    )
+    if report.translated_pages < report.pages:
+        print("  Pages without a text layer (scans) were left as they are.")
+    if report.shrunk_pages:
+        print(f"  {report.shrunk_pages} page(s) use a smaller font so the longer text fits.")
+    if report.overflow_pages:
+        print(f"  {report.overflow_pages} page(s) still overflow; check them.")
+    return 0
+
+
+def main(argv: list[str] | None = None, embeddings=None, translator=None) -> int:
     args = build_parser().parse_args(argv)
     settings = get_settings()
+    if args.command == "translate":  # needs no search index
+        return cmd_translate(settings, args, translator)
     try:
         index = open_index(settings, embeddings)
     except MissingAPIKeyError as e:

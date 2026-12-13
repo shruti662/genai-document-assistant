@@ -5,6 +5,7 @@ Run:  uvicorn app.main:app --reload     then open http://localhost:8000/docs
 
 from __future__ import annotations
 
+import json
 import logging
 import tempfile
 from dataclasses import dataclass
@@ -19,7 +20,14 @@ from langchain_core.language_models import BaseChatModel
 
 from app.config import Settings, get_settings
 from app.highlight import embedding_scorer, find_highlights, render_page
-from app.indexing import delete_original, ingest_file, open_index, original_file
+from app.indexing import (
+    delete_original,
+    fonts_dir,
+    ingest_file,
+    open_index,
+    original_file,
+    translations_dir,
+)
 from app.ingestion.loaders import SUPPORTED_EXTENSIONS
 from app.rag.chain import answer_question
 from app.rag.embeddings import MissingAPIKeyError
@@ -49,7 +57,7 @@ app = FastAPI(
         "DOCX, TXT or Markdown files, search them in any language (keyword + meaning, "
         "reranked), and ask questions to get answers that cite file and page."
     ),
-    version="0.4.0",
+    version="0.5.0",
 )
 
 
@@ -287,6 +295,81 @@ def search(request: SearchRequest, services: ServicesDep) -> SearchResponse:
         for i, c in enumerate(chunks, start=1)
     ]
     return SearchResponse(query=request.query, mode=mode, reranked=use_rerank, hits=hits)
+
+
+def _translate(services: Services, src: Path, dst: Path, target: str, source: str) -> dict:
+    from app.translate.pipeline import translate_pdf
+    from app.translate.render import UnsupportedLanguageError
+    from app.translate.translator import LLMTranslator
+
+    try:
+        report = translate_pdf(
+            src, dst, target, LLMTranslator(services.llm), fonts_dir(services.settings), source
+        )
+    except UnsupportedLanguageError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
+    except Exception as e:  # provider errors: invalid key, quota, retired model
+        dst.unlink(missing_ok=True)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"Translation failed: {type(e).__name__}: {e}"
+        ) from e
+    return report.to_dict()
+
+
+TargetLang = Annotated[str, Query(min_length=2, max_length=10, description="e.g. de, fr, es, zh")]
+SourceLang = Annotated[str, Query(min_length=2, max_length=10)]
+
+
+@app.post(
+    "/translate",
+    tags=["translation"],
+    response_class=FileResponse,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def translate_upload(
+    file: UploadFile, services: ServicesDep, target: TargetLang, source: SourceLang = "en"
+) -> FileResponse:
+    """Translate an uploaded PDF and download it with the layout kept (nothing is indexed)."""
+    filename = Path(file.filename or "document.pdf").name
+    if Path(filename).suffix.lower() != ".pdf":
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF files can be translated"
+        )
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File larger than 25 MB")
+    out_dir = translations_dir(services.settings) / "uploads"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "upload.pdf"
+        src.write_bytes(content)
+        dst = out_dir / f"{Path(filename).stem}.{target}.pdf"
+        report = _translate(services, src, dst, target, source)
+    return FileResponse(
+        dst,
+        media_type="application/pdf",
+        filename=dst.name,
+        headers={"X-Translation-Report": json.dumps(report)},
+    )
+
+
+@app.get(
+    "/documents/{document_id}/translation",
+    tags=["translation"],
+    response_class=FileResponse,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def translate_document(
+    document_id: str, services: ServicesDep, target: TargetLang, source: SourceLang = "en"
+) -> FileResponse:
+    """An indexed PDF translated into `target`, layout kept (cached after the first time)."""
+    src = _stored_pdf(services, document_id)
+    name = Path(services.index.manifest.get(document_id, {}).get("source", src.name)).stem
+    dst = translations_dir(services.settings) / f"{document_id}.{target}.pdf"
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        _translate(services, src, dst, target, source)
+    return FileResponse(dst, media_type="application/pdf", filename=f"{name}.{target}.pdf")
 
 
 @app.post("/query", response_model=QueryResponse, tags=["question answering"])

@@ -27,6 +27,15 @@ def originals_dir(settings: Settings) -> Path:
     return Path(settings.storage_dir) / "files"
 
 
+def fonts_dir(settings: Settings) -> Path:
+    """Fonts downloaded for translated PDFs."""
+    return Path(settings.storage_dir) / "fonts"
+
+
+def translations_dir(settings: Settings) -> Path:
+    return Path(settings.storage_dir) / "translations"
+
+
 def original_file(settings: Settings, doc_id: str) -> Path | None:
     matches = sorted(
         p for p in originals_dir(settings).glob(f"{doc_id}.*") if not p.name.endswith(".ocr.json")
