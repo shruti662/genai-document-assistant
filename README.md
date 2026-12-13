@@ -11,6 +11,7 @@ Search your documents **in any language**, see the answer highlighted on the PDF
 [![Live demo](https://img.shields.io/badge/live%20demo-online-2ea44f)](https://genai-document-assistant-fm1o.onrender.com)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![CI](https://github.com/shruti662/genai-document-assistant/actions/workflows/ci.yml/badge.svg)
+
 **Live demo:** [genai-document-assistant-fm1o.onrender.com](https://genai-document-assistant-fm1o.onrender.com). It runs on a free server, so the first visit after a quiet period takes about a minute to wake up, and uploaded files are deleted on restart. Please upload only public documents. The [roadmap](#roadmap) lists what is built and what comes next.
 
 ---
