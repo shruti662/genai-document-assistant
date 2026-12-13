@@ -17,6 +17,10 @@ Providers (EMBEDDING_PROVIDER):
           Larger options: intfloat/multilingual-e5-base, BAAI/bge-m3.
           English-only option: BAAI/bge-small-en-v1.5.
 - openai  OpenAI embeddings API (paid). Default: text-embedding-3-small.
+- gemini  Gemini embeddings API (free tier, multilingual). Default:
+          gemini-embedding-001, cut to 768 dimensions and re-normalised. Needs no
+          PyTorch and no model download, so it is what the free public demo uses
+          on a 512 MB server. Document text is sent to Google.
 """
 
 from __future__ import annotations
@@ -54,8 +58,38 @@ def require_key(value: str | None, name: str) -> str:
     return value
 
 
+class GeminiEmbeddings(Embeddings):
+    """Gemini embeddings with the right task type for each side of the search, scaled to
+    length 1 so dot product = cosine similarity (shortened Gemini vectors are not)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    @staticmethod
+    def _unit(vector: list[float]) -> list[float]:
+        norm = sum(x * x for x in vector) ** 0.5 or 1.0
+        return [x / norm for x in vector]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        vectors = self.inner.embed_documents(texts, task_type="RETRIEVAL_DOCUMENT")
+        return [self._unit(v) for v in vectors]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._unit(self.inner.embed_query(text, task_type="RETRIEVAL_QUERY"))
+
+
 def get_embeddings(settings: Settings) -> Embeddings:
     model = settings.embedding_model_name
+    if settings.embedding_provider == "gemini":
+        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+        return GeminiEmbeddings(
+            GoogleGenerativeAIEmbeddings(
+                model=model if "/" in model else f"models/{model}",
+                google_api_key=require_key(settings.google_api_key, "GOOGLE_API_KEY"),
+                output_dimensionality=768,
+            )
+        )
     if settings.embedding_provider == "local":
         from langchain_huggingface import HuggingFaceEmbeddings
 

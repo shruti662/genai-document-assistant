@@ -1,0 +1,15 @@
+# Render Blueprint for the free public demo: https://render.com/docs/blueprint-spec
+# Render builds Dockerfile.demo on every push to main once CI passes. Set GOOGLE_API_KEY when asked.
+services:
+  - type: web
+    name: genai-document-assistant
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile.demo
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass  # deploy only after CI is green
+    envVars:
+      - key: GOOGLE_API_KEY
+        sync: false

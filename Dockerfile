@@ -1,5 +1,5 @@
 # One image for the whole app: the React web interface is built first, then served by FastAPI.
-# Runs locally (docker run -p 7860:7860 --env-file .env ...) and on Hugging Face Spaces (free CPU).
+# Run it with: docker run -p 7860:7860 --env-file .env ... (needs about 2 GB RAM; see Dockerfile.demo).
 
 # ---- 1. web interface ------------------------------------------------------
 FROM node:22-slim AS web
@@ -17,7 +17,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu \
     && rm -rf /var/lib/apt/lists/*
 
-# Hugging Face Spaces runs containers as user 1000
+# run as a normal user, not root
 RUN useradd -m -u 1000 app
 WORKDIR /home/app/code
 

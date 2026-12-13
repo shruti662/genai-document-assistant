@@ -1,0 +1,47 @@
+# Slim image for the free public demo (fits a 512 MB server, e.g. Render's free tier).
+# Same app as ./Dockerfile, but embeddings come from the Gemini API instead of a local
+# model, so PyTorch and the model downloads are left out. Needs GOOGLE_API_KEY at runtime.
+
+# ---- 1. web interface ------------------------------------------------------
+FROM node:22-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# ---- 2. API ----------------------------------------------------------------
+FROM python:3.11-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 app
+WORKDIR /home/app/code
+
+COPY requirements-demo.txt .
+RUN pip install --no-cache-dir -r requirements-demo.txt
+
+COPY --chown=app app/ app/
+COPY --chown=app data/samples/ data/samples/
+COPY --chown=app --from=web /web/dist web/dist
+
+USER app
+ENV HOME=/home/app \
+    STORAGE_DIR=/home/app/storage \
+    LLM_PROVIDER=gemini \
+    EMBEDDING_PROVIDER=gemini \
+    VECTOR_STORE=faiss \
+    RERANK=false \
+    SEED_DIR=/home/app/code/data/samples \
+    PORT=7860
+
+# Prepare the translation fonts at build time (cutting the CJK fonts needs more memory
+# than the free server has)
+RUN python -c "from app.config import get_settings; from app.indexing import fonts_dir; \
+from app.translate.render import get_fonts; s = get_settings(); \
+[get_fonts(l, fonts_dir(s)) for l in ('de', 'zh', 'ja', 'ko')]"
+
+EXPOSE 7860
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
