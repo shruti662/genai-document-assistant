@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # Providers. The free setup is the default: Gemini free tier for answers and a local
     # open-source embedding model (no API calls, no cost, works offline).
     llm_provider: Literal["gemini", "openai"] = "gemini"
-    embedding_provider: Literal["local", "openai"] = "local"
+    embedding_provider: Literal["local", "openai", "gemini"] = "local"
 
     # API keys (only the ones for the chosen providers are needed)
     google_api_key: str | None = None
@@ -38,6 +38,8 @@ class Settings(BaseSettings):
         # Multilingual (~100 languages): a question in one language finds passages in another.
         "local": "intfloat/multilingual-e5-small",
         "openai": "text-embedding-3-small",
+        # Gemini API, free tier: no model download, so it fits small (512 MB) free servers
+        "gemini": "gemini-embedding-001",
     }
 
     # Chunking

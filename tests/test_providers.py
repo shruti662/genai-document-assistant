@@ -73,3 +73,37 @@ def test_missing_keys_raise_clear_errors():
         get_embeddings(settings(embedding_provider="openai"))
     with pytest.raises(MissingAPIKeyError, match="GOOGLE_API_KEY"):
         get_chat_model(settings(google_api_key="your-google-api-key"))
+
+
+def test_gemini_embeddings_use_task_types_and_unit_vectors():
+    from app.rag.embeddings import GeminiEmbeddings
+
+    class Fake:
+        def __init__(self):
+            self.calls = []
+
+        def embed_documents(self, texts, task_type=None):
+            self.calls.append(task_type)
+            return [[3.0, 4.0] for _ in texts]
+
+        def embed_query(self, text, task_type=None):
+            self.calls.append(task_type)
+            return [0.0, 2.0]
+
+    fake = Fake()
+    emb = GeminiEmbeddings(fake)
+    assert emb.embed_documents(["a"]) == [[0.6, 0.8]]
+    assert emb.embed_query("q") == [0.0, 1.0]
+    assert fake.calls == ["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]
+
+
+def test_gemini_embedding_provider_needs_google_key():
+    import pytest
+
+    from app.config import Settings
+    from app.rag.embeddings import MissingAPIKeyError, get_embeddings
+
+    settings = Settings(_env_file=None, embedding_provider="gemini", google_api_key=None)
+    assert settings.embedding_model_name == "gemini-embedding-001"
+    with pytest.raises(MissingAPIKeyError):
+        get_embeddings(settings)
