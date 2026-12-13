@@ -18,6 +18,7 @@ pypdf
 pdfplumber
 pypdfium2
 pytesseract
+reportlab
 docx2txt
 python-dotenv
 pytest

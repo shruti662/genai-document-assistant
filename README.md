@@ -76,6 +76,7 @@ flowchart LR
 - Four search modes to compare: `exact` (Ctrl+F), `keyword` (BM25), `vector` (meaning) and `hybrid` (both, fused), plus optional cross-encoder reranking
 - Language-independent keyword search, including scripts written without spaces (Chinese, Japanese, Thai)
 - OCR for scanned PDF pages (Tesseract, about 100 languages), so scans are searchable and highlightable too
+- Translate an English PDF into another language and download it with the layout kept: same pages, images, colours, lines and boxes; only the text changes
 - Search hits are located on the PDF page: passage and matched words come back as boxes (for a viewer) and as a highlighted page preview
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
@@ -96,7 +97,7 @@ flowchart LR
 | Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
-| PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR) |
+| PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR), reportlab + Noto Sans fonts (writing translated pages) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
 | Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
 
@@ -112,6 +113,11 @@ genai-document-assistant/
 │   ├── cli.py               # ingest / list / search / delete from the terminal
 │   ├── indexing.py          # load -> chunk -> embed -> store for one file
 │   ├── highlight.py         # locate hits on the PDF page, render highlighted previews
+│   ├── translate/
+│   │   ├── layout.py        # text blocks with position, size, weight and colour
+│   │   ├── translator.py    # batched LLM translation (JSON in, JSON out)
+│   │   ├── render.py        # remove the original text, draw the translation in place
+│   │   └── pipeline.py      # PDF in -> translated PDF out, with a report
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   ├── ocr.py           # Tesseract OCR for scanned pages, with word boxes
@@ -191,6 +197,7 @@ python -m app.cli search "Arbeiten im Ausland"       # German query, English doc
 python -m app.cli search "abroad" --mode exact       # plain Ctrl+F, for comparison
 python -m app.cli search "MFA" --mode keyword --no-rerank
 python -m app.cli search "abroad" --preview previews  # save highlighted page images of PDF hits
+python -m app.cli translate data/samples/remote_work_policy.pdf --to de   # -> translated/remote_work_policy.de.pdf
 ```
 
 Set `VECTOR_STORE=chroma` or `VECTOR_STORE=qdrant` in `.env` to switch backends; nothing else changes. Qdrant runs embedded by default, or against a server via `QDRANT_URL`.
@@ -225,6 +232,8 @@ Open the Swagger UI at `http://localhost:8000/docs`, then:
 | `POST` | `/search` | Find passages in any language (`mode`: exact, keyword, vector, hybrid; `rerank`); PDF hits include highlight boxes and a `preview_url`; no LLM call |
 | `GET` | `/documents/{document_id}/pages/{page}/preview` | The page as PNG, with a hit (`chunk_id`, `terms`) highlighted |
 | `GET` | `/documents/{document_id}/file` | Download the original file |
+| `POST` | `/translate?target=de` | Upload a PDF and download it translated, layout kept (report in the `X-Translation-Report` header) |
+| `GET` | `/documents/{document_id}/translation?target=de` | An indexed PDF, translated (cached after the first time) |
 | `POST` | `/query` | Ask a question (optional `document_ids`, `history`); returns answer and sources |
 | `GET` | `/health` | Health check and active configuration |
 
@@ -289,6 +298,15 @@ python -m app.cli ingest data/scanned --ocr-lang deu
 python -m app.cli search "How much does the hotel cost per night?" --preview previews
 ```
 
+**Translating a PDF with its layout kept** ([app/translate/](app/translate/)). The goal is a document that looks like the original, only in another language.
+
+1. **Find the text blocks.** pdfplumber gives every word with its position, font, size and colour. Words become lines, and lines become blocks (paragraphs, headings, list items, table cells): a new block starts at a larger gap, a change of font size, a new column, a list number, or a hard line break (the next line's first word would have fit on the line before).
+2. **Translate the blocks.** They are sent to the LLM in batches as a JSON array, together with the rules (keep numbers, names and list numbering, use the register of an official document, same number of items back). Batching keeps the terminology consistent and stays within the Gemini free tier. If a reply is not a valid array of the right length, that batch is retried one block at a time, so a paragraph can never end up in the wrong place.
+3. **Remove the original text.** pypdf rewrites each page's content streams (and its form XObjects) without the text objects (`BT ... ET`). Images, vector graphics, lines, boxes, links and the page size are not touched.
+4. **Draw the translation in place.** reportlab draws each block at its original position with the original size, weight and colour, in Noto Sans (SIL Open Font License, downloaded once), or a CJK font for Chinese, Japanese and Korean. Translations are often longer than the English text: a one-line block can grow to the right up to the next box edge, column or the page margin, and a taller paragraph pushes the blocks below it down, keeping their gaps. If the page then runs past the bottom, the whole page is scaled down evenly (never below 60%), so headings and body text stay in proportion. The report says how many pages were shrunk or still overflow.
+
+Current limits, stated honestly: scanned pages are left untranslated; right-to-left and Indic scripts (Arabic, Hebrew, Hindi, ...) are refused with a clear message because they need text shaping that reportlab can't do; complex tables and text on top of images may need a manual check.
+
 In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search returns nothing, so `/query` answers "not found" instead of guessing.
 
 > **Tuning note:** e5 models give high cosine scores to almost everything (often 0.7 to 0.9), so `MIN_SIMILARITY` needs a higher value than with other models. Measure it with the evaluation script instead of guessing.
@@ -315,9 +333,9 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
 - [x] Phase 1c: highlight the matching words at their exact position on the PDF page
 - [x] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
-- [ ] Phase 3: translate English PDFs into other languages and download them with the layout kept
+- [x] Phase 3: translate English PDFs into other languages and download them with the layout kept (Latin, Cyrillic, Greek and CJK scripts)
 - [ ] Phase 4: web UI with a PDF viewer and a free public demo
-- [ ] Later: translation from any language to any language, simple PDF editing
+- [ ] Later: translation from any language to any language, right-to-left and Indic scripts, scanned pages, simple PDF editing
 
 ## Author
 
