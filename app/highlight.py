@@ -25,7 +25,8 @@ so the job is to find the chunk's words among the page's words:
 Limitations: words are located as pdfplumber sees them, so right-to-left
 scripts and complex layouts (multi-column, tables) can make the alignment fail;
 then no boxes are returned and the hit is still shown with its page number.
-Scanned pages have no words until OCR is added.
+Scanned pages have no words of their own; for them the word boxes saved by
+OCR (app/ingestion/ocr.py) are used.
 """
 
 from __future__ import annotations
@@ -77,11 +78,16 @@ class PageHighlights:
 def _page_words(pdf_path: Path, page: int) -> tuple[list[dict], float, float]:
     import pdfplumber
 
+    from app.ingestion.ocr import load_words, ocr_sidecar
+
     with pdfplumber.open(str(pdf_path)) as pdf:
         if not 1 <= page <= len(pdf.pages):
             raise ValueError(f"Page {page} does not exist (the PDF has {len(pdf.pages)} pages)")
         p = pdf.pages[page - 1]
-        return p.extract_words(use_text_flow=True), float(p.width), float(p.height)
+        words = p.extract_words(use_text_flow=True)
+        if not words:  # scanned page: use the word boxes saved by OCR, if any
+            words = load_words(ocr_sidecar(Path(pdf_path)), page)
+        return words, float(p.width), float(p.height)
 
 
 def locate_passage(words: list[dict], passage: str) -> range | None:

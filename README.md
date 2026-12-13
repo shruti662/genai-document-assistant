@@ -75,6 +75,7 @@ flowchart LR
 - Cross-lingual search: query in one language, find passages in another (about 100 languages)
 - Four search modes to compare: `exact` (Ctrl+F), `keyword` (BM25), `vector` (meaning) and `hybrid` (both, fused), plus optional cross-encoder reranking
 - Language-independent keyword search, including scripts written without spaces (Chinese, Japanese, Thai)
+- OCR for scanned PDF pages (Tesseract, about 100 languages), so scans are searchable and highlightable too
 - Search hits are located on the PDF page: passage and matched words come back as boxes (for a viewer) and as a highlighted page preview
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
@@ -95,7 +96,7 @@ flowchart LR
 | Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
-| PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering) |
+| PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
 | Tooling | Git, pytest, ruff, GitHub Actions CI, Docker (planned) |
 
@@ -113,6 +114,7 @@ genai-document-assistant/
 │   ├── highlight.py         # locate hits on the PDF page, render highlighted previews
 │   ├── ingestion/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
+│   │   ├── ocr.py           # Tesseract OCR for scanned pages, with word boxes
 │   │   └── chunking.py      # Text splitting
 │   ├── prompts/             # Prompt templates (answer, question rewrite, judge)
 │   ├── rag/
@@ -133,6 +135,7 @@ genai-document-assistant/
 │   ├── run_eval.py          # Runs the five checks and writes a Markdown report
 │   └── benchmark_xlingual.py # Cross-lingual search benchmark on XQuAD
 ├── data/samples/            # Three self-written sample documents (PDF, MD, TXT)
+├── data/scanned/            # A self-written, scanned German PDF for trying OCR
 ├── tests/                   # Unit and API tests (run offline)
 ├── .github/workflows/ci.yml # Lint + tests on every push
 ├── .env.example
@@ -278,6 +281,14 @@ Plain Ctrl+F only finds the exact characters you type. It misses "vacation" when
 
 ![Search hit highlighted on its PDF page](docs/images/highlight-example.png)
 
+**Scanned pages (OCR)** ([app/ingestion/ocr.py](app/ingestion/ocr.py)). A scanned page is a picture with no text layer. When a PDF page has (almost) no extractable text, it is rendered at 300 DPI and read by Tesseract in the languages set in `OCR_LANGUAGES` (for example `eng+deu`). Words with very low confidence are dropped, and the text is rebuilt line by line. Each word's position is converted back to PDF coordinates and saved, so hits on scanned pages are highlighted exactly like hits on digital pages. Try it with the scanned German sample:
+
+```bash
+brew install tesseract tesseract-lang          # once, on a Mac
+python -m app.cli ingest data/scanned --ocr-lang deu
+python -m app.cli search "How much does the hotel cost per night?" --preview previews
+```
+
 In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search returns nothing, so `/query` answers "not found" instead of guessing.
 
 > **Tuning note:** e5 models give high cosine scores to almost everything (often 0.7 to 0.9), so `MIN_SIMILARITY` needs a higher value than with other models. Measure it with the evaluation script instead of guessing.
@@ -303,7 +314,7 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Phase 1a: cross-lingual hybrid search (BM25 + multilingual embeddings + RRF + cross-encoder reranking), `/search` endpoint
 - [x] Phase 1b: benchmark on public data: Ctrl+F vs BM25 vs vector vs hybrid vs hybrid + reranker, recall@k and MRR, same-language and cross-language queries
 - [x] Phase 1c: highlight the matching words at their exact position on the PDF page
-- [ ] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
+- [x] Phase 2: OCR for scanned pages (Tesseract, about 100 languages)
 - [ ] Phase 3: translate English PDFs into other languages and download them with the layout kept
 - [ ] Phase 4: web UI with a PDF viewer and a free public demo
 - [ ] Later: translation from any language to any language, simple PDF editing

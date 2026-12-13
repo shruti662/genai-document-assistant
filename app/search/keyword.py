@@ -55,6 +55,17 @@ class BM25Index:
         n = len(self.ids)
         self.idf = {t: math.log(1 + (n - d + 0.5) / (d + 0.5)) for t, d in df.items()}
 
+    def informative(self, term: str) -> bool:
+        """False for words that occur in more than half of the chunks ("the", "and", "der").
+
+        They still count in the score (with a tiny IDF), but they are not reported
+        as matched terms, so they are not highlighted. Tiny collections (< 4
+        chunks) are too small to tell, so every term counts there.
+        """
+        n = len(self.ids)
+        df = sum(1 for tf in self.term_freqs if term in tf)
+        return n < 4 or df <= n / 2
+
     def coverage(self, query: str) -> float:
         """Share of the query's distinct words that occur anywhere in the indexed text.
 
@@ -82,7 +93,8 @@ class BM25Index:
                 continue
             norm = self.k1 * (1 - self.b + self.b * length / (self.avgdl or 1))
             score = sum(self.idf[t] * tf[t] * (self.k1 + 1) / (tf[t] + norm) for t in matched)
-            hits.append(KeywordHit(chunk_id, round(score, 4), matched))
+            shown = [t for t in matched if self.informative(t)]
+            hits.append(KeywordHit(chunk_id, round(score, 4), shown))
         hits.sort(key=lambda h: h.score, reverse=True)
         return hits[:k]
 

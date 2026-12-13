@@ -9,16 +9,22 @@ answer, which is what makes cited, sourced answers possible:
     doc_id     stable id derived from the file's bytes (SHA-256 prefix),
                so re-uploading the same file never indexes it twice
     file_type  "pdf", "docx", "txt" or "md"
+    ocr        True for scanned PDF pages whose text came from OCR (see ocr.py)
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from pathlib import Path
 
 from langchain_community.document_loaders import Docx2txtLoader, PyPDFLoader, TextLoader
 from langchain_core.documents import Document
+
+from app.ingestion.ocr import MIN_TEXT_CHARS, OcrConfig, ocr_page, tesseract_available
+
+log = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 
@@ -55,11 +61,18 @@ def _raw_documents(path: Path) -> list[Document]:
     )
 
 
-def load_document(path: str | Path, display_name: str | None = None) -> list[Document]:
+def load_document(
+    path: str | Path,
+    display_name: str | None = None,
+    ocr: OcrConfig | None = None,
+    ocr_words: dict[int, list[dict]] | None = None,
+) -> list[Document]:
     """Load one file and return cleaned, non-empty Documents with metadata.
 
     `display_name` lets the API keep the user's original upload name even
-    when the file was saved under a temporary path.
+    when the file was saved under a temporary path. With `ocr`, PDF pages
+    without a text layer are OCR'd; pass a dict as `ocr_words` to receive
+    their word boxes ({page: [words]}).
     """
     path = Path(path)
     if not path.is_file():
@@ -70,11 +83,23 @@ def load_document(path: str | Path, display_name: str | None = None) -> list[Doc
     source = display_name or path.name
 
     documents: list[Document] = []
+    warned = False
     for raw in _raw_documents(path):
         text = clean_text(raw.page_content)
-        if not text:  # scanned/blank pages have no extractable text
-            continue
         page = raw.metadata.get("page")
+        used_ocr = False
+        if file_type == "pdf" and len(text) < MIN_TEXT_CHARS and ocr is not None:
+            if tesseract_available():
+                result = ocr_page(path, page + 1, ocr)
+                if len(result.text) > len(text):
+                    text, used_ocr = clean_text(result.text), True
+                    if ocr_words is not None:
+                        ocr_words[page + 1] = result.words
+            elif not warned:
+                log.warning("%s has scanned pages but Tesseract is not installed", source)
+                warned = True
+        if not text:  # blank page, or scanned page without OCR
+            continue
         documents.append(
             Document(
                 page_content=text,
@@ -83,6 +108,7 @@ def load_document(path: str | Path, display_name: str | None = None) -> list[Doc
                     "page": page + 1 if isinstance(page, int) else None,
                     "doc_id": doc_id,
                     "file_type": file_type,
+                    "ocr": used_ocr,
                 },
             )
         )

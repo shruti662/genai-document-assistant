@@ -167,3 +167,10 @@ def test_auto_keyword_weight_ignores_other_language_queries():
     assert auto_keyword_weight(0.96) == 0.96
     assert auto_keyword_weight(0.5) == 0.5
     assert auto_keyword_weight(0.25) == 0.0
+
+
+def test_common_words_are_not_reported_as_matches():
+    texts = {str(i): f"the policy item {i}" for i in range(6)}
+    texts["x"] = "the hotel costs 120 euros"
+    hit = BM25Index(texts).search("the hotel")[0]
+    assert hit.chunk_id == "x" and hit.matched_terms == ["hotel"]

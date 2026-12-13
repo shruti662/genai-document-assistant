@@ -5,6 +5,7 @@ venv/
 .env
 data/*
 !data/samples/
+!data/scanned/
 storage/
 vectorstore/
 chroma_db/

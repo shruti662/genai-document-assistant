@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     rerank_candidates: int = Field(default=20, gt=0)  # how many candidates the reranker sees
 
+    # OCR for scanned PDF pages (needs the Tesseract program, see app/ingestion/ocr.py)
+    ocr_enabled: bool = True
+    ocr_languages: str = "eng+deu"  # Tesseract language codes joined by "+"
+    ocr_dpi: int = Field(default=300, ge=72, le=600)
+
     # Vector store
     vector_store: Literal["faiss", "chroma", "qdrant"] = "faiss"
     storage_dir: Path = Path("storage")

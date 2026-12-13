@@ -17,6 +17,7 @@ langchain-qdrant
 pypdf
 pdfplumber
 pypdfium2
+pytesseract
 docx2txt
 python-dotenv
 pytest

@@ -35,11 +35,12 @@ def cmd_ingest(index, settings, args) -> int:
         return 1
     for f in files:
         try:
-            r = ingest_file(index, f, settings)
+            r = ingest_file(index, f, settings, ocr_languages=args.ocr_lang)
         except (UnsupportedFileTypeError, FileNotFoundError) as e:
             print(f"  skipped  {f}: {e}")
             continue
-        print(f"  {r['status']:<16} {r['source']}  ({r['chunks']} chunks)")
+        ocr = f", {r['ocr_pages']} pages via OCR" if r.get("ocr_pages") else ""
+        print(f"  {r['status']:<16} {r['source']}  ({r['chunks']} chunks{ocr})")
     return 0
 
 
@@ -123,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("ingest", help="index files or folders")
     p.add_argument("paths", nargs="+")
+    p.add_argument("--ocr-lang", help="Tesseract languages for scanned pages, e.g. eng+deu")
     p.set_defaults(func=cmd_ingest)
 
     p = sub.add_parser("list", help="list indexed documents")
