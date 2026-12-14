@@ -145,3 +145,55 @@ class QueryResponse(BaseModel):
     found: bool = Field(description="False when the system abstained (answer not in documents)")
     sources: list[Source]
     model: str
+
+
+class AgentRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000, description="A question or a task")
+    conversation_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Send the id from the previous response to continue a conversation",
+    )
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "message": "Compare the remote work and security policies on passwords, "
+                    "then translate the remote work policy into German."
+                }
+            ]
+        }
+    }
+
+
+class AgentStepOut(BaseModel):
+    thought: str = Field(description="What the agent said it would do (may be empty)")
+    tool: str = Field(description="The tool it chose")
+    args: dict = Field(description="The arguments it chose for the tool")
+    observation: str = Field(description="What the tool returned (shortened)")
+
+
+class AgentSource(BaseModel):
+    id: str = Field(description="The [S1], [S2], ... used in the answer")
+    filename: str
+    page: int | None
+    document_id: str
+    chunk_id: str
+    text: str
+    cited: bool = Field(description="Whether the answer actually cites this source")
+
+
+class AgentDownload(BaseModel):
+    label: str
+    url: str
+
+
+class AgentResponse(BaseModel):
+    conversation_id: str
+    answer: str
+    steps: list[AgentStepOut] = Field(description="Tool calls in the order the agent made them")
+    sources: list[AgentSource]
+    downloads: list[AgentDownload]
+    hit_step_limit: bool = Field(description="True when the agent ran out of tool steps")
+    model: str

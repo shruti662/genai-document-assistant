@@ -9,6 +9,7 @@ langchain-huggingface
 sentence-transformers
 langchain-community
 langchain-text-splitters
+langgraph
 openai
 faiss-cpu
 chromadb

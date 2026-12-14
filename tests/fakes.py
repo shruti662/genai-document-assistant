@@ -48,3 +48,44 @@ class RecordingChatModel:
 
         self.calls.append(messages)
         return AIMessage(self.replies.pop(0) if self.replies else "")
+
+
+class ScriptedToolModel:
+    """Stand-in for a tool-calling chat model (the agent's LLM).
+
+    `script` is a list of replies. A reply is either a string (a final answer) or a
+    list of (tool_name, args) pairs (tool calls). Every call is recorded together with
+    the tool_choice the agent asked for, so tests can check the step limit.
+    """
+
+    def __init__(self, script: list, after_limit: str = "Final answer."):
+        self.script = list(script)
+        self.after_limit = after_limit
+        self.calls: list[tuple[list, str | None]] = []
+        self.tool_names: list[str] = []
+        self._ids = 0
+
+    def bind_tools(self, tools, tool_choice=None):
+        self.tool_names = [t.name for t in tools]
+        model = self
+
+        class Bound:
+            def invoke(self, messages):
+                return model._reply(messages, tool_choice)
+
+        return Bound()
+
+    def _reply(self, messages, tool_choice):
+        from langchain_core.messages import AIMessage
+
+        self.calls.append((list(messages), tool_choice))
+        if tool_choice == "none":
+            return AIMessage(self.after_limit)
+        reply = self.script.pop(0) if self.script else "Done."
+        if isinstance(reply, str):
+            return AIMessage(reply)
+        calls = []
+        for name, args in reply:
+            self._ids += 1
+            calls.append({"name": name, "args": args, "id": f"call-{self._ids}"})
+        return AIMessage("I will use a tool.", tool_calls=calls)

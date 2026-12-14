@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from langchain_core.language_models import BaseChatModel
 
+from app.agent.graph import DocumentAgent
 from app.config import Settings, get_settings
 from app.highlight import embedding_scorer, find_highlights, render_page
 from app.indexing import (
@@ -35,6 +36,11 @@ from app.rag.llm import get_chat_model
 from app.rag.retriever import retrieve
 from app.rag.vector_store import DocumentIndex
 from app.schemas import (
+    AgentDownload,
+    AgentRequest,
+    AgentResponse,
+    AgentSource,
+    AgentStepOut,
     DocumentInfo,
     DocumentUploadResponse,
     PageHighlights,
@@ -58,7 +64,7 @@ app = FastAPI(
         "DOCX, TXT or Markdown files, search them in any language (keyword + meaning, "
         "reranked), and ask questions to get answers that cite file and page."
     ),
-    version="0.5.0",
+    version="0.6.0",
 )
 
 
@@ -68,6 +74,12 @@ class Services:
     index: DocumentIndex
     llm: BaseChatModel
     reranker: Reranker | None = None
+    agent: DocumentAgent | None = None  # created on first use (keeps conversation memory)
+
+    def get_agent(self) -> DocumentAgent:
+        if self.agent is None:
+            self.agent = DocumentAgent(self.index, self.llm, self.settings, self.reranker)
+        return self.agent
 
 
 @lru_cache
@@ -431,6 +443,41 @@ def query(request: QueryRequest, services: ServicesDep) -> QueryResponse:
         answer=result.answer,
         found=result.found,
         sources=sources,
+        model=s.chat_model_name,
+    )
+
+
+@app.post("/agent", response_model=AgentResponse, tags=["agent"])
+def agent(request: AgentRequest, services: ServicesDep) -> AgentResponse:
+    """Give the document agent a task. It decides which tools to call (list, search, read a
+    page, compare, translate), in a loop, and answers with cited sources and its steps."""
+    s = services.settings
+    try:
+        result = services.get_agent().run(request.message, request.conversation_id)
+    except Exception as e:  # provider errors: invalid key, retired model, quota exceeded
+        log.exception("Agent run failed")
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"The {s.llm_provider} model '{s.chat_model_name}' returned an error: {e}",
+        ) from e
+    return AgentResponse(
+        conversation_id=result.conversation_id,
+        answer=result.answer,
+        steps=[AgentStepOut(**vars(step)) for step in result.steps],
+        sources=[
+            AgentSource(
+                id=sid,
+                filename=doc.metadata["source"],
+                page=doc.metadata.get("page"),
+                document_id=doc.metadata["doc_id"],
+                chunk_id=doc.metadata["chunk_id"],
+                text=doc.page_content,
+                cited=cited,
+            )
+            for sid, doc, cited in result.sources
+        ],
+        downloads=[AgentDownload(**d) for d in result.downloads],
+        hit_step_limit=result.hit_step_limit,
         model=s.chat_model_name,
     )
 

@@ -1,10 +1,11 @@
-# GenAI Document Assistant – Multilingual Document Search and RAG
+# GenAI Document Assistant – Multilingual Document Search, RAG and an AI Agent
 
-Search your documents **in any language**, see the answer highlighted on the PDF page, ask questions with cited sources, and **translate PDFs with their layout kept**. Type a word or a question in Hindi, German or English and find the matching passages in a PDF written in another language, ranked by meaning and not only by exact words. Scanned pages are read with OCR.
+Search your documents **in any language**, see the answer highlighted on the PDF page, ask questions with cited sources, **translate PDFs with their layout kept**, or hand a bigger task to an **AI agent** that plans its own steps with these tools. Type a word or a question in Hindi, German or English and find the matching passages in a PDF written in another language, ranked by meaning and not only by exact words. Scanned pages are read with OCR.
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-AI%20agent-1C3C3C)
 ![Multilingual](https://img.shields.io/badge/search-~100%20languages-6f42c1)
 ![OpenAI](https://img.shields.io/badge/OpenAI%20API-412991?logo=openai&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)
@@ -25,6 +26,8 @@ Finding one answer in long PDFs, reports or internal documentation usually means
 3. A large language model (LLM) generates an answer **only from the retrieved context** and cites the source passages.
 
 Search works across languages: **hybrid search** combines keyword matching (BM25, like a smarter Ctrl+F) with a **multilingual embedding model**, and a **cross-encoder reranker** puts the best passages first. See [How search works](#how-search-works).
+
+For tasks with several steps there is a **tool-using agent** built with **LangGraph**. Instead of a fixed pipeline, the LLM decides which tool to call next (list documents, search, read a page, compare documents, translate a PDF), looks at the result and decides again, until it can answer. This is the ReAct pattern. See [How the agent works](#how-the-agent-works).
 
 The service is exposed through a **FastAPI** REST API and a **React + TypeScript web app** with a PDF viewer: search in any language, see the matching sentences highlighted on the page, ask questions with clickable sources, and translate a PDF and download it.
 
@@ -80,6 +83,8 @@ flowchart LR
 - OCR for scanned PDF pages (Tesseract, about 100 languages), so scans are searchable and highlightable too
 - Translate an English PDF into another language and download it with the layout kept: same pages, images, colours, lines and boxes; only the text changes
 - Search hits are located on the PDF page: passage and matched words come back as boxes (for a viewer) and as a highlighted page preview
+- AI agent (LangGraph, ReAct loop with tool calling): give it a task such as "compare these two policies and give me the first one in German"; it chooses and chains its own tools, shows every step in the UI, cites sources, and remembers the conversation
+- Multi-document comparison: the agent's `compare_documents` tool searches each document separately and lines the results up
 - Natural-language question answering over the indexed documents
 - Source references (document and page) for every answer
 - Grounded prompting: the model is instructed to answer only from retrieved context, and the API abstains without calling the LLM when no passage is relevant enough
@@ -98,6 +103,7 @@ flowchart LR
 | Embeddings | sentence-transformers with multilingual-e5 (local, free), Gemini or OpenAI embeddings APIs (switchable with `EMBEDDING_PROVIDER`) |
 | Search | BM25, Reciprocal Rank Fusion, cross-encoder reranking (`BAAI/bge-reranker-v2-m3`) |
 | LLM orchestration | LangChain |
+| AI agent | LangGraph (state graph, tool calling, checkpointer memory) |
 | Vector search | FAISS, ChromaDB, Qdrant (switchable) |
 | PDF processing | pypdf (text), pdfplumber (word positions), pypdfium2 (page rendering), Tesseract via pytesseract (OCR), reportlab + fontTools + Noto Sans fonts (writing translated pages) |
 | Backend API | FastAPI, Uvicorn, Pydantic |
@@ -116,6 +122,9 @@ genai-document-assistant/
 │   ├── cli.py               # ingest / list / search / delete from the terminal
 │   ├── indexing.py          # load -> chunk -> embed -> store for one file
 │   ├── highlight.py         # locate hits on the PDF page, render highlighted previews
+│   ├── agent/
+│   │   ├── tools.py         # the agent's tools and the source ids (S1, S2, ...)
+│   │   └── graph.py         # LangGraph ReAct loop: agent node <-> tool node, step limit, memory
 │   ├── translate/
 │   │   ├── layout.py        # text blocks with position, size, weight and colour
 │   │   ├── translator.py    # batched LLM translation (JSON in, JSON out)
@@ -125,7 +134,7 @@ genai-document-assistant/
 │   │   ├── loaders.py       # PDF / TXT / DOCX loading
 │   │   ├── ocr.py           # Tesseract OCR for scanned pages, with word boxes
 │   │   └── chunking.py      # Text splitting
-│   ├── prompts/             # Prompt templates (answer, question rewrite, judge)
+│   ├── prompts/             # Prompt templates (answer, question rewrite, judge, agent)
 │   ├── rag/
 │   │   ├── embeddings.py    # Embedding model setup
 │   │   ├── llm.py           # Chat model setup
@@ -148,9 +157,9 @@ genai-document-assistant/
 ├── tests/                   # Unit and API tests (run offline)
 ├── web/                     # React + TypeScript web app (Vite, pdf.js)
 │   └── src/
-│       ├── App.tsx          # Layout: documents | search, ask, translate | PDF viewer
+│       ├── App.tsx          # Layout: documents | search, ask, agent, translate | PDF viewer
 │       ├── api.ts           # Typed client for the API
-│       └── components/      # Library, SearchPanel, AskPanel, TranslatePanel, PdfViewer
+│       └── components/      # Library, SearchPanel, AskPanel, AgentPanel, TranslatePanel, PdfViewer
 ├── Dockerfile               # Builds the web app and the API into one image
 ├── Dockerfile.demo          # Slim image for the free 512 MB demo server
 ├── render.yaml              # Render Blueprint for the public demo
@@ -277,6 +286,7 @@ Open the Swagger UI at `http://localhost:8000/docs`, then:
 | `POST` | `/translate?target=de` | Upload a PDF and download it translated, layout kept (report in the `X-Translation-Report` header) |
 | `GET` | `/documents/{document_id}/translation?target=de` | An indexed PDF, translated (cached after the first time) |
 | `POST` | `/query` | Ask a question (optional `document_ids`, `history`); returns answer and sources |
+| `POST` | `/agent` | Give the agent a task (optional `conversation_id` to continue); returns answer, tool steps, sources and download links |
 | `GET` | `/health` | Health check and active configuration |
 
 ### Evaluate retrieval and answers
@@ -353,6 +363,27 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 
 > **Tuning note:** e5 models give high cosine scores to almost everything (often 0.7 to 0.9), so `MIN_SIMILARITY` needs a higher value than with other models. Measure it with the evaluation script instead of guessing.
 
+## How the agent works
+
+The **Ask** tab is a fixed pipeline: search once, then answer. The **Agent** tab lets the LLM run the process itself. Code: [app/agent/](app/agent/).
+
+```mermaid
+flowchart LR
+    S([User task]) --> A[Agent node<br/>LLM with tool schemas]
+    A -- "calls tools" --> T[Tool node<br/>runs the tools]
+    T -- "results with source ids" --> A
+    A -- "final answer" --> E([Answer + sources + steps])
+```
+
+1. **Tools** ([app/agent/tools.py](app/agent/tools.py)). Five Python functions with typed arguments and docstrings: `list_documents`, `search_documents` (the hybrid multilingual search above), `read_page`, `compare_documents` (one search per document) and `translate_document` (a download link for the translated PDF). LangChain turns each function into a JSON schema, and the model sees the schemas through the provider's native **tool calling** (Gemini function calling or OpenAI tools).
+2. **ReAct loop** ([app/agent/graph.py](app/agent/graph.py)). A LangGraph `StateGraph` with two nodes. The *agent* node sends the conversation to the LLM, which either requests tools or writes the answer. A conditional edge sends tool requests to the *tool* node (LangGraph's `ToolNode`), whose results are appended to the conversation, and the loop goes back to the agent. Reason, act, observe, repeat.
+3. **Guard rails.** At most `AGENT_MAX_STEPS` (default 6) tool rounds per request. After that the model is called with `tool_choice="none"` and has to answer with what it has. This caps cost and free-tier usage and prevents endless loops. Tool errors (for example a wrong argument) are returned to the model as a message, so it can correct itself instead of crashing.
+4. **Grounding.** Every passage a tool returns gets a source id (`[S1]`, `[S2]`, ...). The prompt ([app/prompts/agent_system.md](app/prompts/agent_system.md)) requires every fact to be cited with these ids. The API builds the source list from the tool results, never from the model's text, and reports ids the model invented.
+5. **Memory.** A LangGraph checkpointer stores each conversation under its `conversation_id`, so follow-up questions work. Only the last four user turns go to the model, which keeps prompts small. Conversations are kept in memory, so they are lost when the server restarts.
+6. **Transparency.** `/agent` returns every step (the model's short reasoning, the tool, its arguments and a shortened result), and the web app shows them under "How the agent worked".
+
+Tests ([tests/test_agent.py](tests/test_agent.py)) run the real graph offline with a scripted model, covering tool choice, citations, the step limit, memory and tool errors.
+
 ## Roadmap
 
 - [x] Project scope, architecture and RAG pipeline design
@@ -364,7 +395,8 @@ In `vector` and `hybrid` mode, if no passage passes `MIN_SIMILARITY` the search 
 - [x] Conversation memory for follow-up questions (question rewriting)
 - [x] Retrieval and answer quality evaluation script
 - [ ] Evaluation results on the sample set and a real PDF in this README
-- [ ] Multi-document comparison mode (per-document retrieval)
+- [x] Multi-document comparison (per-document retrieval, as an agent tool)
+- [x] AI agent with LangGraph: tool calling, ReAct loop, step limit, conversation memory, steps shown in the UI
 - [x] Web interface (React + TypeScript) with a PDF viewer
 - [x] Free setup: Gemini free tier + local embeddings, providers switchable in `.env`
 - [x] Docker image and free deployment setup (Render)

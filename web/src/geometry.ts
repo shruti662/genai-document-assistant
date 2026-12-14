@@ -30,3 +30,16 @@ export function splitCitations(answer: string): (string | number)[] {
   if (last < answer.length) parts.push(answer.slice(last));
   return parts;
 }
+
+/** Split an agent answer into text and source ids: "A [S1][S2]." -> ["A ", "S1", "S2", "."] */
+export function splitSourceIds(answer: string): { text?: string; id?: string }[] {
+  const parts: { text?: string; id?: string }[] = [];
+  let last = 0;
+  for (const m of answer.matchAll(/\[(S\d+)\]/g)) {
+    if (m.index! > last) parts.push({ text: answer.slice(last, m.index) });
+    parts.push({ id: m[1] });
+    last = m.index! + m[0].length;
+  }
+  if (last < answer.length) parts.push({ text: answer.slice(last) });
+  return parts;
+}
