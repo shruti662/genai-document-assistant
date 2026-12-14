@@ -77,6 +77,33 @@ export interface QueryResponse {
   model: string;
 }
 
+export interface AgentStep {
+  thought: string;
+  tool: string;
+  args: Record<string, unknown>;
+  observation: string;
+}
+
+export interface AgentSource {
+  id: string; // "S1", "S2", ...
+  filename: string;
+  page: number | null;
+  document_id: string;
+  chunk_id: string;
+  text: string;
+  cited: boolean;
+}
+
+export interface AgentResponse {
+  conversation_id: string;
+  answer: string;
+  steps: AgentStep[];
+  sources: AgentSource[];
+  downloads: { label: string; url: string }[];
+  hit_step_limit: boolean;
+  model: string;
+}
+
 export interface TranslationReport {
   target: string;
   pages: number;
@@ -141,6 +168,8 @@ export const api = {
     ),
   ask: (question: string, documentIds?: string[]) =>
     json<QueryResponse>(post("/query", { question, document_ids: documentIds?.length ? documentIds : null })),
+  agent: (message: string, conversationId: string | null) =>
+    json<AgentResponse>(post("/agent", { message, conversation_id: conversationId })),
   fileUrl: (id: string) => `/documents/${id}/file`,
   translate: async (id: string, target: string): Promise<{ blob: Blob; filename: string }> => {
     const res = await check(await fetch(`/documents/${id}/translation?${new URLSearchParams({ target })}`));

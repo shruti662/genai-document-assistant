@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type DocumentInfo, type Health, type PageHighlights, type SearchHit, type Source } from "./api";
+import { api, type AgentSource, type DocumentInfo, type Health, type PageHighlights, type SearchHit, type Source } from "./api";
+import { AgentPanel } from "./components/AgentPanel";
 import { AskPanel } from "./components/AskPanel";
 import { Library } from "./components/Library";
 import { PdfViewer } from "./components/PdfViewer";
 import { SearchPanel } from "./components/SearchPanel";
 import { TranslatePanel, type Translation } from "./components/TranslatePanel";
 
-type Tab = "search" | "ask" | "translate";
+type Tab = "search" | "ask" | "agent" | "translate";
 
 interface Open {
   doc: DocumentInfo;
@@ -64,7 +65,7 @@ export default function App() {
     setOpen({ doc, page: hit.page ?? 1, highlights: hit.highlights, chunk: hit.chunk_id, text: hit.text });
   }
 
-  function openSource(source: Source) {
+  function openSource(source: Source | AgentSource) {
     const doc = find(source.document_id);
     if (!doc) return;
     setShowTranslation(false);
@@ -97,13 +98,13 @@ export default function App() {
         <Library documents={documents} selected={open?.doc.document_id ?? null} onSelect={openDocument} onChange={refresh} />
         <section className="work">
           <nav className="tabs" role="tablist">
-            {(["search", "ask", "translate"] as Tab[]).map((t) => (
+            {(["search", "ask", "agent", "translate"] as Tab[]).map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-                {{ search: "Search", ask: "Ask", translate: "Translate" }[t]}
+                {{ search: "Search", ask: "Ask", agent: "Agent", translate: "Translate" }[t]}
               </button>
             ))}
           </nav>
-          {open && tab !== "translate" && (
+          {open && (tab === "search" || tab === "ask") && (
             <label className="scope small">
               <input type="checkbox" checked={scoped} onChange={(e) => setScoped(e.target.checked)} /> Only in{" "}
               {open.doc.filename}
@@ -119,6 +120,9 @@ export default function App() {
           </div>
           <div hidden={tab !== "ask"}>
             <AskPanel documentIds={docIds} onOpenSource={openSource} />
+          </div>
+          <div hidden={tab !== "agent"}>
+            <AgentPanel onOpenSource={openSource} />
           </div>
           <div hidden={tab !== "translate"}>
             <TranslatePanel
@@ -166,6 +170,7 @@ export default function App() {
                   <li>Add a PDF on the left (scans are read with OCR).</li>
                   <li>Search in any language. The best hit opens here, with the matching sentences highlighted.</li>
                   <li>Ask a question to get an answer with sources, or translate the PDF and download it.</li>
+                  <li>Or give the Agent a bigger task: it plans its own steps with search, compare and translate.</li>
                 </ol>
               </div>
             )}
