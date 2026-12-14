@@ -33,10 +33,10 @@ The service is exposed through a **FastAPI** REST API and a **React + TypeScript
 ```mermaid
 flowchart LR
     subgraph Ingestion
-        A[Upload PDF / TXT / DOCX] --> B[Text extraction]
+        A[Upload PDF / TXT / DOCX] --> B[Text extraction<br/>OCR for scanned pages]
         B --> C[Chunking<br/>RecursiveCharacterTextSplitter]
-        C --> D[Embeddings<br/>local sentence-transformers or OpenAI]
-        D --> E[(Vector store<br/>FAISS / ChromaDB)]
+        C --> D[Embeddings<br/>local multilingual-e5, Gemini or OpenAI]
+        D --> E[(Vector store<br/>FAISS / ChromaDB / Qdrant)]
     end
 
     subgraph Search
@@ -51,7 +51,7 @@ flowchart LR
     subgraph Question answering
         X --> R[Top-k passages]
         R --> P[Prompt template<br/>context + question]
-        P --> L[LLM<br/>Gemini or OpenAI API]
+        P --> L[LLM<br/>Gemini by default, or OpenAI]
         L --> O[Answer + source references]
     end
 
@@ -61,14 +61,14 @@ flowchart LR
 
 ### RAG pipeline
 
-| Stage | What happens | Tools |
+| Step | What happens | Tools |
 |---|---|---|
-| Ingestion | Load documents and extract plain text | LangChain document loaders |
-| Chunking | Split text into overlapping chunks so context is not cut mid-thought | `RecursiveCharacterTextSplitter` |
-| Embedding | Convert each chunk into a dense vector in a space shared by ~100 languages | Local `intfloat/multilingual-e5-small` (sentence-transformers) or OpenAI embeddings |
-| Indexing | Store vectors with metadata (file name, page), plus the chunk text for keyword search | FAISS, ChromaDB or Qdrant |
-| Retrieval | Keyword (BM25) and vector search, merged with Reciprocal Rank Fusion, then reranked by a cross-encoder | Own BM25 + RRF implementation, sentence-transformers `CrossEncoder` |
-| Generation | Answer from the retrieved context only, citing sources; say "not found" when the context does not contain the answer | Google Gemini or OpenAI API, prompt templates |
+| 1. Read | Take the text out of each file, page by page. Scanned pages, which have no text, are read with OCR. | pypdf, docx2txt (LangChain loaders), Tesseract |
+| 2. Split | Cut the text into pieces of about 1,000 characters that overlap a little, so a sentence is never lost at a cut. | LangChain `RecursiveCharacterTextSplitter` |
+| 3. Embed | Turn each piece into a list of numbers that captures its meaning. Pieces with the same meaning get similar numbers in about 100 languages. | `intfloat/multilingual-e5-small`, run locally (default), or the Gemini or OpenAI embeddings API |
+| 4. Store | Save the numbers with the file name and page, plus the plain text for keyword search. | FAISS, ChromaDB or Qdrant (set with `VECTOR_STORE`) |
+| 5. Search | Find pieces by exact words (BM25) and by meaning, merge both lists, then re-score the best ones. | Own BM25 and rank fusion (RRF) code, `bge-reranker-v2-m3` cross-encoder (optional) |
+| 6. Answer | If no piece is relevant enough, reply "I could not find this in the documents" without asking the LLM. Otherwise the LLM answers **only** from the numbered pieces and cites them as [1], [2]. File names and pages come from the code, not from the LLM, and citation numbers are checked. | Google Gemini (default, free tier) or OpenAI (set with `LLM_PROVIDER`), prompt files in `app/prompts/` |
 
 ## Features
 
