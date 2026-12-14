@@ -175,3 +175,33 @@ def test_seed_index_fills_an_empty_index_once(services, samples_dir):
     assert seed_index(services.index, settings) == 3
     assert len(services.index.manifest) == 3
     assert seed_index(services.index, settings) == 0  # not empty any more
+
+
+def test_agent_endpoint_returns_answer_steps_and_sources(client, services, samples_dir):
+    from tests.fakes import ScriptedToolModel
+
+    upload(client, samples_dir / "remote_work_policy.pdf")
+    services.llm = ScriptedToolModel(
+        [
+            [("search_documents", {"query": "work from abroad EU"})],
+            [
+                (
+                    "translate_document",
+                    {"document": "remote_work_policy.pdf", "target_language": "de"},
+                )
+            ],
+            "Up to 20 days [S1]. German copy: see the link.",
+        ]
+    )
+    r = client.post("/agent", json={"message": "How long abroad? Also translate it to German."})
+    assert r.status_code == 200
+    body = r.json()
+    assert [s["tool"] for s in body["steps"]] == ["search_documents", "translate_document"]
+    assert body["sources"][0]["id"] == "S1" and body["sources"][0]["cited"]
+    assert body["sources"][0]["filename"] == "remote_work_policy.pdf"
+    assert body["downloads"][0]["url"].endswith("target=de")
+
+    follow = client.post(
+        "/agent", json={"message": "Thanks", "conversation_id": body["conversation_id"]}
+    )
+    assert follow.json()["conversation_id"] == body["conversation_id"]
